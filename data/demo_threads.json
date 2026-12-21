@@ -1,0 +1,98 @@
+[
+ {
+  "id": "t1",
+  "author": "mara",
+  "title": "SQLite beat Postgres for our read-heavy dashboard",
+  "text": "We moved a small internal dashboard (~2k daily users, 95% reads) from a managed Postgres instance to SQLite on the app server. Median page latency fell from 38ms to 9ms and p99 from 210ms to 40ms. Writes are rare and go through a single worker, so lock contention hasn't been an issue. Caveats: one server, no horizontal scaling, and we take continuous backups with Litestream. I wouldn't do this for a write-heavy or multi-region app.",
+  "comments": [
+   {
+    "id": "s1",
+    "author": "dev_ollie",
+    "parent_id": null,
+    "text": "Most of that latency gain is probably the network round trip to the managed instance, not Postgres itself. Would be interesting to compare against Postgres on the same box."
+   },
+   {
+    "id": "s2",
+    "author": "kenji",
+    "parent_id": null,
+    "text": "Did you enable WAL mode? Without it readers block on the writer, and your p99 would look a lot worse once writes pick up."
+   },
+   {
+    "id": "s3",
+    "author": "priya_n",
+    "parent_id": null,
+    "text": "How do you handle schema migrations without downtime on SQLite?"
+   },
+   {
+    "id": "s4",
+    "author": "mara",
+    "parent_id": "s2",
+    "text": "Yes, WAL is on, plus a busy_timeout of 5s."
+   },
+   {
+    "id": "s5",
+    "author": "lucas_b",
+    "parent_id": null,
+    "text": "Litestream has been rock solid for us too. Restores take about a minute for a 4GB database."
+   }
+  ]
+ },
+ {
+  "id": "t2",
+  "author": "city_watcher",
+  "title": "Our city is replacing 300 downtown parking spaces with protected bike lanes",
+  "text": "The council voted 6-3 last night to convert 300 street parking spaces on Main and 4th into protected bike lanes and wider sidewalks. Supporters cite a 2023 study from a similar-sized city where retail sales on converted streets rose 8% in two years. Opponents, mostly business owners, say customers who drive in from the suburbs will go elsewhere. Construction starts in March. What do people here think?",
+  "comments": [
+   {
+    "id": "u1",
+    "author": "bike_bea",
+    "parent_id": null,
+    "text": "The retail data from other cities is pretty consistent: people on bikes and on foot visit shops more often and spend more per month, even if they spend less per trip."
+   },
+   {
+    "id": "u2",
+    "author": "shopkeeper_ray",
+    "parent_id": null,
+    "text": "I run a hardware store on 4th. Half my customers buy things that don't fit on a bike: lumber, paint, bags of soil. Where are they supposed to park?"
+   },
+   {
+    "id": "u3",
+    "author": "transit_tom",
+    "parent_id": null,
+    "text": "Is there a parking garage nearby? The 4th St garage always looks half empty when I walk past."
+   },
+   {
+    "id": "u4",
+    "author": "city_watcher",
+    "parent_id": "u3",
+    "text": "Yes, the garage has about 400 spaces and averaged 55% occupancy last year according to the city's report."
+   }
+  ]
+ },
+ {
+  "id": "t3",
+  "author": "baker_bo",
+  "title": "Six failed sourdough loaves later, here's what finally fixed it",
+  "text": "My first six loaves were dense bricks. What fixed it: (1) using the starter at its peak, about 4-6 hours after feeding when it has doubled, instead of whenever; (2) a longer bulk ferment, 6 hours at 24°C instead of 4; (3) a much wetter dough, 75% hydration. The last one was the biggest change.",
+  "comments": [
+   {
+    "id": "b1",
+    "author": "flourgirl",
+    "parent_id": null,
+    "text": "Peak starter is the key thing nobody tells beginners. A float test helps: drop a spoonful in water, and if it floats it's ready."
+   },
+   {
+    "id": "b2",
+    "author": "dmitri",
+    "parent_id": null,
+    "text": "What flour are you using? 75% hydration with all-purpose flour would be very hard to handle."
+   },
+   {
+    "id": "b3",
+    "author": "baker_bo",
+    "parent_id": "b2",
+    "text": "Bread flour, 12.7% protein. With all-purpose I'd go down to 68-70%."
+   }
+  ]
+ }
+]

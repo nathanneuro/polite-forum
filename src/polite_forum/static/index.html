@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>polite forum: moderation demo</title>
+<style>
+  :root { --ink:#1d1d1f; --mute:#6e6e73; --line:#e3e1dc; --paper:#fbfaf7; --accent:#2f5d50; --warn:#9a3b1b; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 Georgia, "Iowan Old Style", serif; color:var(--ink); background:var(--paper); }
+  header { display:flex; gap:1rem; align-items:center; padding:.8rem 1.5rem; border-bottom:1px solid var(--line); background:#fff;
+           font-family: system-ui, sans-serif; font-size:13px; position:sticky; top:0; z-index:1; }
+  header b { font-family: Georgia, serif; font-size:17px; margin-right:auto; }
+  header input, header select { font:inherit; padding:.25rem .4rem; border:1px solid var(--line); border-radius:4px; }
+  main { display:grid; grid-template-columns: minmax(0,1fr) 420px; gap:2rem; padding:1.5rem; max-width:1400px; margin:auto; }
+  h1 { font-size:24px; margin:.2rem 0 .4rem; }
+  .meta, .small { font: 12px system-ui, sans-serif; color:var(--mute); }
+  .post { padding-bottom:1rem; border-bottom:2px solid var(--ink); }
+  .reacts { display:flex; gap:.3rem; margin-top:.4rem; }
+  .reacts span { font:12px system-ui; border:1px solid var(--line); border-radius:10px; padding:0 .45rem; background:#fff; }
+  .comment { margin:.9rem 0 0; padding-left:.9rem; border-left:2px solid var(--line); }
+  .comment .comment { margin-left:.4rem; }
+  .cosign { font:12px system-ui; color:var(--accent); }
+  a.act { font:12px system-ui; color:var(--mute); cursor:pointer; margin-right:.6rem; }
+  .orig { display:none; color:var(--mute); font-style:italic; }
+  textarea { width:100%; min-height:80px; font:inherit; padding:.5rem; border:1px solid var(--line); border-radius:4px; }
+  button { font:13px system-ui; padding:.35rem .8rem; border:1px solid var(--ink); background:var(--ink); color:#fff; border-radius:4px; cursor:pointer; }
+  button.ghost { background:#fff; color:var(--ink); }
+  .compose { margin-top:1.5rem; }
+  .notice { font:13px/1.45 system-ui; background:#fff; border:1px solid var(--line); border-left:4px solid var(--accent); padding:.6rem .8rem; margin:.6rem 0; }
+  .notice.returned, .notice.blocked, .notice.flagged { border-left-color: var(--warn); }
+  .notice blockquote { margin:.4rem 0; padding:.3rem .6rem; background:var(--paper); border-left:2px solid var(--line); font-family:Georgia,serif; }
+  aside h2 { font: 600 12px system-ui; text-transform:uppercase; letter-spacing:.06em; color:var(--mute); margin:1rem 0 .4rem; }
+  .log { font:12px/1.4 ui-monospace, Menlo, monospace; background:#fff; border:1px solid var(--line); padding:.5rem .6rem; margin-bottom:.4rem; }
+  .tag { display:inline-block; padding:0 .35rem; border-radius:3px; background:#eee; margin-right:.25rem; }
+  .tag.post{background:#dcefe6} .tag.merge,.tag.react{background:#e4ecf7} .tag.return{background:#f7ecd9} .tag.block,.tag.heaven{background:#f4dcd4}
+  #status { font:12px system-ui; color:var(--mute); margin-left:.6rem; }
+</style>
+</head>
+<body>
+<header>
+  <b>polite forum</b>
+  <label>thread <select id="thread"></select></label>
+  <label>you are @<input id="handle" value="reader" size="10"></label>
+  <label>read in <select id="lang">
+    <option value="en">English</option><option value="es">Español</option><option value="fr">Français</option>
+    <option value="de">Deutsch</option><option value="ja">日本語</option><option value="zh">中文</option>
+  </select></label>
+</header>
+<main>
+  <section>
+    <div id="thread-view"></div>
+    <div class="compose">
+      <div class="small" id="replying"></div>
+      <textarea id="text" placeholder="Write a comment…"></textarea>
+      <button onclick="send()">Post</button><span id="status"></span>
+    </div>
+    <div id="notices"></div>
+  </section>
+  <aside>
+    <h2>Moderator log (what the platform sees)</h2>
+    <div id="users" class="small"></div>
+    <div id="log"></div>
+  </aside>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let replyTo = null;
+const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const reacts = r => Object.keys(r).length ? `<div class="reacts">${Object.entries(r).map(([e,n]) => `<span>${e} ${n}</span>`).join('')}</div>` : '';
+
+function body(item) {
+  if (!item.translation) return `<div>${esc(item.text)}</div>`;
+  return `<div>${esc(item.translation)}</div>
+    <div class="orig" id="o-${item.id}">${esc(item.text)}</div>
+    <a class="act" onclick="$('o-${item.id}').style.display='block'">translated from ${item.language} · show original</a>`;
+}
+
+async function load() {
+  const t = $('thread').value, h = $('handle').value.replace('@',''), lang = $('lang').value;
+  $('status').textContent = lang !== 'en' ? 'translating…' : '';
+  const v = await (await fetch(`/api/thread/${t}?viewer=${encodeURIComponent(h)}&lang=${lang}`)).json();
+  $('status').textContent = '';
+  const p = v.post;
+  const kids = {};
+  v.comments.forEach(c => (kids[c.parent_id ?? 'root'] ??= []).push(c));
+  const tree = pid => (kids[pid] || []).map(c => `
+    <div class="comment">
+      <div class="meta">@${c.author}</div>
+      ${body(c)}
+      ${c.cosigners.length ? `<div class="cosign">also said by ${c.cosigners.map(a => '@' + a).join(', ')}</div>` : ''}
+      ${reacts(c.reactions)}
+      <a class="act" onclick="reply('${c.id}','${c.author}')">reply</a>
+      ${tree(c.id)}
+    </div>`).join('');
+  $('thread-view').innerHTML = `
+    <div class="post"><div class="meta">@${p.author}</div>
+      <h1>${esc(p.title_translation || p.title)}</h1>${body(p)}${reacts(p.reactions)}</div>
+    ${tree('root')}`;
+  $('notices').innerHTML = v.viewer.flagged
+    ? `<div class="notice flagged">Your account is flagged for filter evasion (${v.viewer.strikes} strikes).</div>` : '';
+  $('notices').innerHTML += v.viewer.notices.slice().reverse().map(notice).join('');
+  loadLog();
+}
+
+function notice(n) {
+  let extra = '';
+  if (n.kind === 'merged') extra = `<blockquote>${esc(n.target_text)}</blockquote>`;
+  if (n.kind === 'returned' && !n.pending) extra = ' <i>(resolved)</i>';
+  if (n.kind === 'returned' && n.pending) {
+    extra = `<div>You wrote:</div><blockquote>${esc(n.original)}</blockquote>` +
+      (n.rewrite ? `<div>Suggested:</div><blockquote>${esc(n.rewrite)}</blockquote>
+        <button onclick="accept('${n.returned_id}')">Post suggested version</button> ` : '') +
+      (n.emoji ? `<button class="ghost" onclick="reactInstead('${n.returned_id}')">React with ${n.emoji} instead</button> ` : '') +
+      `<button class="ghost" onclick="editOwn('${n.returned_id}', ${esc(JSON.stringify(n.rewrite || n.original))})">Edit my own</button>
+       <button class="ghost" onclick="drop('${n.returned_id}')">Drop it</button>`;
+  }
+  return `<div class="notice ${n.kind}">${esc(n.text)}${extra}</div>`;
+}
+
+async function loadLog() {
+  const l = await (await fetch('/api/log')).json();
+  $('users').innerHTML = Object.entries(l.users).filter(([,r]) => r.strikes || r.spam_count)
+    .map(([u,r]) => `@${u}: ${r.strikes} evasion strikes${r.flagged ? ' (flagged)' : ''}, ${r.spam_count} spam${r.heaven_banned ? ' (heaven-banned)' : ''}`).join('<br>');
+  $('log').innerHTML = l.decisions.map(d => `<div class="log">
+    <span class="tag ${d.action}">${d.action}</span><span class="tag">${d.category}</span><span class="tag">${d.stage}</span>
+    ${d.evasion !== 'none' ? `<span class="tag block">evasion: ${d.evasion}</span>` : ''}
+    <div>@${d.author}: ${esc(d.text.slice(0, 140))}</div>
+    <div style="color:#6e6e73">${esc(d.reason)}</div>
+    <div style="color:#6e6e73">${d.language} · ${d.latency_s.toFixed(2)}s · $${d.cost_usd.toFixed(6)} at paid prices</div>
+  </div>`).join('');
+}
+
+function reply(id, author) { replyTo = id; $('replying').innerHTML = `replying to @${author} · <a class="act" onclick="reply(null,'')">cancel</a>`; if (!id) $('replying').innerHTML = ''; $('text').focus(); }
+
+async function send(url, payload) {
+  const text = $('text').value.trim(); if (!text && !url) return;
+  $('status').textContent = 'moderating…';
+  const r = await fetch(url || `/api/thread/${$('thread').value}/comment`, {method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify(payload || {author: $('handle').value, text, parent_id: replyTo})});
+  if (!r.ok) { $('status').textContent = `error ${r.status}: ${await r.text()}`; return; }
+  $('text').value = ''; reply(null, ''); delete $('text').dataset.returned;
+  await load();
+}
+async function accept(id) { await fetch(`/api/returned/${id}/accept`, {method:'POST'}); load(); }
+async function reactInstead(id) { await fetch(`/api/returned/${id}/react`, {method:'POST'}); load(); }
+async function drop(id) { await fetch(`/api/returned/${id}/drop`, {method:'POST'}); load(); }
+function editOwn(id, text) { $('text').value = text; $('text').dataset.returned = id; $('text').focus();
+  $('replying').innerHTML = `editing your held-back comment · <button onclick="sendEdit()">Resubmit</button>`; }
+async function sendEdit() { const id = $('text').dataset.returned; await send(`/api/returned/${id}/edit`, {text: $('text').value}); }
+
+(async () => {
+  const ts = await (await fetch('/api/threads')).json();
+  $('thread').innerHTML = ts.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('');
+  ['thread','handle','lang'].forEach(id => $(id).addEventListener('change', load));
+  load();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# CLAUDE.md
+
+Demo for platform people: lexical filters + small cheap LLMs moderating a comment section. Read
+README.md first; it states the rules and the results.
+
+## Layout
+- `src/polite_forum/lexical.py`: deobfuscation, stock phrases, spam regexes, similarity retrieval. No network.
+- `src/polite_forum/prompts.py`: every prompt and JSON schema. The rubric adapts Scott Alexander's SSC/ACX
+  definitions of kind/necessary; Nathan said to take his definitions as inspiration but NOT his consequences.
+- `src/polite_forum/moderator.py`: the pipeline. `forum.py`: state, notices, heaven-bans, strikes, translation.
+- `src/polite_forum/app.py` + `static/index.html`: FastAPI demo. `evaluate.py`: eval runner.
+- `data/demo_threads.json`: seed threads. `data/eval_comments.jsonl`: labeled comments (gold, gold_alt,
+  gold_target, gold_evasion, gloss = English translation used when the comment is part of later context).
+
+## Decisions Nathan made (2026-12-21)
+- Rude humans always get the chance to rephrase. Exception: severe AND clearly deliberate evasion -> blocked.
+- Spam bots get no courtesy: silent heaven-ban. Claude added: account-level heaven-ban only after 2 spam
+  verdicts, so one false positive can't silently ban a human; all heaven-bans are in the moderator log.
+- Evasion flags are visible to the user and wear off after 10 clean comments (Claude's proposal; not yet
+  explicitly confirmed by Nathan).
+- Translate everything into the reader's language.
+- Test with free OpenRouter models; the point is that it's cheap.
+
+## Conventions
+- Eval runs go in `outputs/run_<timestamp>_eval/` (metadata.json, results.jsonl, report.md, plots/), resumable.
+- Unit tests are offline; `pytest -m live` hits the API.
+- Never call Opus/Fable via API.

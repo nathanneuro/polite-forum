@@ -1,0 +1,82 @@
+"""Forum bookkeeping, with a scripted moderator standing in for the LLM."""
+
+from pathlib import Path
+
+from polite_forum.forum import Forum
+from polite_forum.models import Action, Category, Decision, Draft, Evasion, Severity, action_for
+
+SEED = Path(__file__).parents[1] / "data" / "demo_threads.json"
+
+
+class Scripted:
+    def __init__(self, *decisions):
+        self.decisions = list(decisions)
+
+    def moderate(self, thread, draft, record):
+        if record.heaven_banned:
+            return Decision(Category.SPAM, Action.HEAVEN, "lexical", "account is heaven-banned")
+        return self.decisions.pop(0)
+
+    def translate(self, text, lang):
+        return f"[{lang}] {text}", None
+
+
+def D(cat, **kw):
+    return Decision(cat, action_for(cat, kw.get("emoji"), kw.get("evasion", Evasion.NONE), kw.get("severity", Severity.MILD)),
+                    "llm", "because", pivot_text="x", **kw)
+
+
+def test_merge_react_and_return():
+    f = Forum.from_seed(Scripted(D(Category.DUPLICATE, target_id="s2"), D(Category.CONTENTLESS, emoji="🙏", target_id="s4"),
+                                 D(Category.RUDE, rewrite="polite version")), SEED)
+    f.submit("t1", Draft("ana", "WAL?", None))
+    assert f.threads["t1"].comments["s2"].cosigners == ["ana"]
+    f.submit("t1", Draft("dana", "Thanks!", "s4"))
+    assert f.threads["t1"].comments["s4"].reactions["🙏"] == {"dana"}
+    _, notice = f.submit("t1", Draft("gus", "clown take", None))
+    c = f.accept_rewrite(notice["returned_id"])
+    assert c.text == "polite version" and c.author == "gus"
+
+
+def test_spam_is_heaven_banned_silently_after_two_strikes():
+    f = Forum.from_seed(Scripted(D(Category.SPAM), D(Category.SPAM)), SEED)
+    for _ in range(2):
+        _, notice = f.submit("t1", Draft("bot", "buy stuff", None))
+        assert notice is None
+    assert f.users["bot"].heaven_banned
+    _, notice = f.submit("t1", Draft("bot", "a perfectly normal comment", None))  # no moderator call needed
+    assert notice is None
+    assert all(c["author"] != "bot" for c in f.view("t1", "reader", "en")["comments"])
+    assert sum(c["author"] == "bot" for c in f.view("t1", "bot", "en")["comments"]) == 3
+
+
+def test_evasion_flags_and_forgiveness():
+    clean = [D(Category.OK) for _ in range(10)]
+    f = Forum.from_seed(Scripted(D(Category.RUDE, evasion=Evasion.CLEAR), *clean), SEED)
+    f.submit("t1", Draft("k1ng", "ur an 1d10t", None))
+    assert f.users["k1ng"].flagged and f.notices["k1ng"][0]["kind"] == "flagged"
+    for _ in range(10):
+        f.submit("t1", Draft("k1ng", "fine comment", None))
+    assert not f.users["k1ng"].flagged
+
+
+def test_severe_and_deliberately_hidden_is_blocked_otherwise_returned():
+    assert action_for(Category.RUDE, None, Evasion.CLEAR, Severity.SEVERE) is Action.BLOCK
+    assert action_for(Category.RUDE, None, Evasion.NONE, Severity.SEVERE) is Action.RETURN
+    assert action_for(Category.RUDE, None, Evasion.CLEAR, Severity.MILD) is Action.RETURN
+
+
+def test_reader_sees_translations():
+    f = Forum.from_seed(Scripted(), SEED)
+    v = f.view("t1", "reader", "es")
+    assert v["post"]["translation"].startswith("[es]") and v["comments"][0]["translation"].startswith("[es]")
+    assert f.view("t1", "reader", "en")["post"]["translation"] is None
+
+
+def test_one_reaction_of_each_type_per_person():
+    react = lambda e: D(Category.CONTENTLESS, emoji=e, target_id=None)
+    f = Forum.from_seed(Scripted(react("😡"), react("😡"), react("😢"), react("😡")), SEED)
+    for who in ["vex", "vex", "vex", "fran"]:
+        f.submit("t2", Draft(who, "ugh", None))
+    assert f.view("t2", "reader", "en")["post"]["reactions"] == {"😡": 2, "😢": 1}
+    assert "already reacted" in f.notices["vex"][1]["text"]

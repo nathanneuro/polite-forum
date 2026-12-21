@@ -1,0 +1,33 @@
+[project]
+name = "polite-forum"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+authors = [
+    { name = "Nathan Helm-Burger", email = "nathan.helm.burger@gmail.com" }
+]
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.168.4",
+    "httpx>=0.29.0",
+    "matplotlib>=3.11.2",
+    "python-dotenv>=1.2.4",
+    "uvicorn>=0.58.0",
+]
+
+[project.scripts]
+polite-forum = "polite_forum.app:main"
+polite-forum-eval = "polite_forum.evaluate:main"
+
+[build-system]
+requires = ["uv_build>=0.13.4,<0.14.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+markers = ["live: calls the OpenRouter API (run with -m live)"]
+addopts = "-m 'not live'"
