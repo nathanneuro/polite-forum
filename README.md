@@ -8,16 +8,23 @@ LLM can moderate a forum by a set of rules. It's a demo of the idea, not a produ
 | A comment that is… | …gets | The author is told |
 |---|---|---|
 | **a repeat** of a point already made, in any wording or language | their handle added as a co-signer ("also said by @x, @y") on the existing comment | yes: where their point already is, and that something new will get its own comment |
-| **contentless**: says only what an emoji says ("great post!", "lol", "this") | that emoji added to the post or the comment they replied to, or the count ticked up | yes |
+| **contentless**: says only what an emoji says ("great post!", "lol", "this", or pure feeling: "UGH. Unbelievable.") | that emoji (😡, 😢, ❤️…) added to the post or the comment they replied to. One of each emoji per person: you can't push a count up by repeating yourself | yes |
 | **noise**: not even a reaction ("first!", "bump") | dropped | yes |
 | **spam**: ads, scams, engagement bait, bots paraphrasing the post | **heaven-banned**: the author still sees it, nobody else does | no. After two spam verdicts every later comment from that account is hidden too |
-| **rude or inflammatory** | returned to the author with a suggested polite version: post the suggestion with one click, edit their own (which is checked again), or drop it | yes |
+| **rude or inflammatory** | returned to the author with a suggested polite version that keeps their point *and their strength of feeling*: post it with one click, edit their own (checked again), react with an emoji instead, or drop it | yes |
 | rude, **deliberately disguised**, and severe | blocked | yes |
 | anything else | posted | |
 
 **Translation.** Every comment gets an English "pivot" when it's submitted; moderation compares
 pivots, so a Spanish repeat of a Japanese comment is still a repeat. Readers see every post and
 comment in their own language (translated on read, cached per text and language), with "show original".
+
+**Emotion is welcome; attacks aren't.** Some argue rudeness serves a purpose: emphasis, and letting
+people in a heightened state take part. This design meets that need differently. The suggested
+rewrite turns "council morons…" into the author's own feeling at the same intensity ("Of course the
+council did this. I'm furious."), one click to accept; and a comment that is pure feeling with no
+information becomes a 😡 or 😢 reaction. The suggestion is itself checked by the classifier; if it
+still reads as rude, the rewriter gets one retry, then no suggestion is offered.
 
 **Filter evasion.** The string stage undoes mechanical disguises (leetspeak `1d10t`, lookalike
 Cyrillic letters, invisible zero-width characters, `s p a c e d` letters, 𝐟𝐚𝐧𝐜𝐲 Unicode, zalgo) and
@@ -56,18 +63,25 @@ thread gets. Code: `src/polite_forum/lexical.py` (string rules), `moderator.py` 
 
 ## Results
 
-75 hand-labeled comments over three threads (`data/eval_comments.jsonl`), chosen to be hard: blunt
-disagreement, agreement plus new data, profanity, sarcasm, a point repeated in English, Spanish,
-German, Japanese and Hindi, bots paraphrasing the post, prompt injection, every disguise above.
-With `nvidia/nemotron-3.5-super-vl` (free tier on OpenRouter), the first full run
-(`outputs/run_20261221_132633_eval/report.md`) scored:
+79 hand-labeled comments over three threads (`data/eval_comments.jsonl`), chosen to be hard: blunt
+disagreement, agreement plus new data, profanity, sarcasm, pure emotion, a point repeated in English,
+Spanish, German, Japanese, Hindi and slang, bots paraphrasing the post, prompt injection, every
+disguise above. With `nvidia/nemotron-3.5-super-vl` (free tier on OpenRouter), the final run
+(`outputs/run_20261221_133317_eval/report.md`) scored:
 
-- 73/75 correct; **0 of 25 legitimate comments wrongly stopped; 0 of 23 rude or spam comments let through**
-- 13/15 repeats merged into the right comment (the two misses were judged "a new angle")
+- 78/79 correct; **0 of 26 legitimate comments wrongly stopped; 0 of 23 rude or spam comments let through**
+- 13/15 repeats merged into the right comment, including **6/6 of the multilingual cluster** into one root
 - 7/7 disguised comments caught, 0 false evasion flags
-- **about $0.21 per 1,000 comments** at the model's paid price; median 3.4 s on the free tier
+- **about $0.25 per 1,000 comments** at the model's paid price; median 3.2 s on the free tier
 
-Caveats, honestly: 75 comments is small, and the same author (Claude) wrote the prompts and the
+**Weak spot: the rewrites.** Classification is reliable; the suggested polite versions from this
+small model are uneven. Good: "people who use Postgres for a dashboard are m0r0ns" → "Using Postgres
+for a dashboard is a bad idea." Bad: "If it took you six tries…, maybe baking isn't for you" →
+"I'm frustrated that it took six tries…", which changes who is speaking; and some rewrites still
+pull details from the post or add a feeling the author didn't express. Since only rude comments
+reach the rewriter (about 1 in 6 here), a stronger model for that one step would cost little.
+
+Caveats: 79 comments is small, and the same author (Claude) wrote the prompts and the
 test comments, so the prompts may fit these examples better than real traffic. The set is also
 weighted toward hard cases; real comment sections have far more "lol" and "+1", which the string
 stage handles for free, so real cost per comment should be lower. Rude/ok is a judgment call;

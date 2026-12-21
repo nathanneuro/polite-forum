@@ -92,9 +92,9 @@ REWRITE_SYSTEM = """A forum comment was held back for being rude or inflammatory
 
 Rules for the rewrite:
 - Keep every claim, argument, piece of evidence, question and correction, and keep the full strength of any disagreement.
-- Keep the strength of feeling, too. Strong emotion is legitimate; attacking people is not. Turn the attack into the author's own feeling ("I'm really angry about this decision", "this frustrates me enormously"), not into flat neutral prose. Do not soften what is being claimed, add hedges, add praise, or add anything new.
+- Keep the strength of feeling, too. Strong emotion is legitimate; attacking people is not. Where the original vents anger, contempt or frustration at someone, say instead how the author feels, in their own words and at the same intensity, rather than flattening it into neutral prose. Do not add feelings the original did not express. Do not soften what is being claimed, add hedges, add praise, or add anything new.
 - Remove insults, contempt, mockery, assumptions of bad faith, and off-topic political or culture-war jabs.
-- Use only what the comment itself says. The context is there so you understand what the comment refers to; never borrow arguments, facts or details from it. A one-line comment gets a one-line rewrite.
+- Use only what the comment itself says. The context is there so you understand what the comment refers to; never borrow arguments, facts or details from it, and if the comment says "this", keep "this" rather than spelling out what it refers to. A one-line comment gets a one-line rewrite.
 - Keep the author's voice, no longer than the original, and write in the same language as the original.
 - Substance means any claim, opinion, question or disagreement about the topic, however short or blunt: "a single-server setup is a bad idea for production" is substance, and so is "I'm against this plan". Nearly every rude comment has some. Only if the comment is purely an attack on a person, with no position on the topic at all ("ok boomer", "you're an idiot"), set substance_remains to false and leave rewrite empty.
 - emoji: the reaction from the list that best carries the feeling, offered to the author as an alternative to posting (e.g. 😡 for anger, 😢 for sadness, 👎 for plain disapproval), or "none" if the comment carries no feeling worth expressing.
