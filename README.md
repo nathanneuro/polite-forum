@@ -13,7 +13,15 @@ LLM can moderate a forum by a set of rules. It's a demo of the idea, not a produ
 | **spam**: ads, scams, engagement bait, bots paraphrasing the post | **heaven-banned**: the author still sees it, nobody else does | no. After two spam verdicts every later comment from that account is hidden too |
 | **rude or inflammatory** | returned to the author with a suggested polite version that keeps their point *and their strength of feeling*: post it with one click, edit their own (checked again), react with an emoji instead, or drop it | yes |
 | rude, **deliberately disguised**, and severe | blocked | yes |
-| anything else | posted | |
+| fine, but **links an off-topic page** | returned, with a one-click "post it without that link" | yes |
+| fine, but **links a dead page** we couldn't repair | returned with a request to fix the link | yes |
+| anything else | posted, with every link pointing at the forum's checked copy of the page | |
+
+Every decision the author is told about comes with **"Ask for a second opinion"**: a different model
+judges the comment from scratch (it isn't shown the first verdict). An appeal can only help: if the
+second model is more lenient, its decision replaces the first and the first one's effects (co-sign,
+reaction, strike) are undone; otherwise the decision stands. Disagreements go in the moderator log,
+which doubles as a running measure of how reliable the first model is.
 
 **Translation.** Every comment gets an English "pivot" when it's submitted; moderation compares
 pivots, so a Spanish repeat of a Japanese comment is still a repeat. Readers see every post and
@@ -30,8 +38,24 @@ still reads as rude, the rewriter gets one retry, then no suggestion is offered.
 Cyrillic letters, invisible zero-width characters, `s p a c e d` letters, 𝐟𝐚𝐧𝐜𝐲 Unicode, zalgo) and
 reports what it undid. The LLM also judges covert forms: coded insults, dog whistles, instructions
 aimed at the moderator. A clear attempt is one strike, a suspected one half. At one strike the
-account is flagged, **and told so**: its comments go to a stronger model (if configured) with a note
-to look harder. Ten clean comments in a row remove a strike. Ordinary self-censorship like `f*ck`
+account is flagged: its comments go to a stronger model (if configured) with a note to look harder.
+Ten clean comments in a row remove a strike. Strikes and flags are for moderators only; the user
+isn't told.
+
+**Links.** Before a comment with a link can be shown, the page is fetched, a small model checks it
+is relevant (not an ad, not off-topic), and a copy is saved. Readers' links go to the saved copy,
+not the live page. That defeats two common failures: the bait-and-switch (link something relevant,
+swap in an ad once it's been checked) and link rot (useful pages with little commercial value are
+the ones that disappear). Because every link is checked, a bare link isn't treated as spam. Broken
+links are repaired when possible, cheapest first: obvious typos (`.cmo`), the Internet Archive's copy
+of the dead page, then a same-site web search (Exa, if `EXA_SEARCH` is set). A repair still has to
+pass the relevance check, and the author is told. Saved copies are rechecked about every 4 months;
+a new version replaces the saved one only if a model judges the information improved. Pages that
+died, got worse or became ads keep the old copy. Readers get a text-only reader view, and the raw
+copy is served sandboxed, since a stranger's HTML must never run on the forum's own domain.
+
+**Settings.** Every threshold (spam verdicts before a heaven-ban, strikes before a flag, the
+forgiveness streak, the refresh interval…) is a moderator setting, editable in the demo's side panel. Ordinary self-censorship like `f*ck`
 is not evasion.
 
 **What counts as rude** borrows Scott Alexander's definitions of *kind* and *necessary* from the
@@ -51,6 +75,8 @@ comment ─► deobfuscate ─► emoji only? ───────────�
                 │
                 ├─► stock phrase / noise / blatant spam / verbatim copy ─► act   (no LLM)
                 │
+                ├─► links? ─► fetch + save copy (repair if broken) ─► relevant?  (1 small call per link)
+                │
                 └─► retrieve ≤5 most similar existing comments ─► classify    (1 small call)
                                                                      │
                                         rude ─► suggest rewrite, then check it  (1-4 small calls)
@@ -59,20 +85,24 @@ comment ─► deobfuscate ─► emoji only? ───────────�
 The string stage does two jobs: it settles easy cases for free, and it picks the handful of
 existing comments worth comparing against, so the LLM prompt stays the same size however long the
 thread gets. Code: `src/polite_forum/lexical.py` (string rules), `moderator.py` (pipeline),
-`prompts.py` (all prompts), `forum.py` (applies decisions, notices, heaven-bans, translation).
+`prompts.py` (all prompts), `links.py` (fetching, saved copies, repair, refresh), `forum.py`
+(applies decisions, notices, heaven-bans, second opinions, translation).
 
 ## Results
 
-79 hand-labeled comments over three threads (`data/eval_comments.jsonl`), chosen to be hard: blunt
+86 hand-labeled comments over three threads (`data/eval_comments.jsonl`), chosen to be hard: blunt
 disagreement, agreement plus new data, profanity, sarcasm, pure emotion, a point repeated in English,
 Spanish, German, Japanese, Hindi and slang, bots paraphrasing the post, prompt injection, every
-disguise above. With `nvidia/nemotron-3.5-super-vl` (free tier on OpenRouter), the final run
-(`outputs/run_20261221_133317_eval/report.md`) scored:
+disguise above, and links: relevant docs, a relevant PDF, a casino page posing as a benchmark, an
+off-topic page, a dead page, a typo'd domain. Linked pages are served from `data/link_fixtures/` so
+runs are repeatable. With `nvidia/nemotron-3.5-super-vl` (free tier on OpenRouter), the final run
+(`outputs/run_20261221_134726_eval/report.md`) scored:
 
-- 78/79 correct; **0 of 26 legitimate comments wrongly stopped; 0 of 23 rude or spam comments let through**
-- 13/15 repeats merged into the right comment, including **6/6 of the multilingual cluster** into one root
+- 85/86 correct; **0 of 30 legitimate comments wrongly stopped; 0 of 24 rude or spam comments let through**
+- 14/15 repeats merged into the right comment, including **6/6 of the multilingual cluster** into one root
+- 7/7 comments with links handled correctly (the typo'd link was repaired and posted)
 - 7/7 disguised comments caught, 0 false evasion flags
-- **about $0.25 per 1,000 comments** at the model's paid price; median 3.2 s on the free tier
+- **about $0.28 per 1,000 comments** at the model's paid price; median 3.8 s on the free tier
 
 **Weak spot: the rewrites.** Classification is reliable; the suggested polite versions from this
 small model are uneven. Good: "people who use Postgres for a dashboard are m0r0ns" → "Using Postgres
@@ -81,7 +111,7 @@ for a dashboard is a bad idea." Bad: "If it took you six tries…, maybe baking 
 pull details from the post or add a feeling the author didn't express. Since only rude comments
 reach the rewriter (about 1 in 6 here), a stronger model for that one step would cost little.
 
-Caveats: 79 comments is small, and the same author (Claude) wrote the prompts and the
+Caveats: 86 comments is small, and the same author (Claude) wrote the prompts and the
 test comments, so the prompts may fit these examples better than real traffic. The set is also
 weighted toward hard cases; real comment sections have far more "lol" and "+1", which the string
 stage handles for free, so real cost per comment should be lower. Rude/ok is a judgment call;
@@ -93,7 +123,8 @@ OpenRouter key in `~/Documents/projects/.env` as `OPENROUTER_API_KEY`.
 
 ```bash
 uv run polite-forum                        # web demo at http://127.0.0.1:8000
-uv run polite-forum --model qwen/qwen4-35b-a3b --escalation-model anthropic/claude-haiku-5.5
+uv run polite-forum --model qwen/qwen4-35b-a3b --second-opinion-model google/gemma-4-31b-it \
+                    --escalation-model anthropic/claude-haiku-5.5
 uv run polite-forum-eval --models nvidia/nemotron-3.5-super-vl:free,qwen/qwen4-35b-a3b
 uv run polite-forum-eval --resume outputs/run_<...>_eval
 uv run pytest                              # offline tests

@@ -1,9 +1,10 @@
 """Forum bookkeeping, with a scripted moderator standing in for the LLM."""
 
 from pathlib import Path
+from types import SimpleNamespace
 
 from polite_forum.forum import Forum
-from polite_forum.models import Action, Category, Decision, Draft, Evasion, Severity, action_for
+from polite_forum.models import Action, Category, Decision, Draft, Evasion, Settings, Severity, action_for
 
 SEED = Path(__file__).parents[1] / "data" / "demo_threads.json"
 
@@ -11,9 +12,11 @@ SEED = Path(__file__).parents[1] / "data" / "demo_threads.json"
 class Scripted:
     def __init__(self, *decisions):
         self.decisions = list(decisions)
+        self.settings = Settings()
+        self.llm = SimpleNamespace(model="scripted")
 
     def moderate(self, thread, draft, record):
-        if record.heaven_banned:
+        if record.heaven_banned(self.settings):
             return Decision(Category.SPAM, Action.HEAVEN, "lexical", "account is heaven-banned")
         return self.decisions.pop(0)
 
@@ -43,7 +46,7 @@ def test_spam_is_heaven_banned_silently_after_two_strikes():
     for _ in range(2):
         _, notice = f.submit("t1", Draft("bot", "buy stuff", None))
         assert notice is None
-    assert f.users["bot"].heaven_banned
+    assert f.users["bot"].heaven_banned(f.settings)
     _, notice = f.submit("t1", Draft("bot", "a perfectly normal comment", None))  # no moderator call needed
     assert notice is None
     assert all(c["author"] != "bot" for c in f.view("t1", "reader", "en")["comments"])
@@ -54,10 +57,12 @@ def test_evasion_flags_and_forgiveness():
     clean = [D(Category.OK) for _ in range(10)]
     f = Forum.from_seed(Scripted(D(Category.RUDE, evasion=Evasion.CLEAR), *clean), SEED)
     f.submit("t1", Draft("k1ng", "ur an 1d10t", None))
-    assert f.users["k1ng"].flagged and f.notices["k1ng"][0]["kind"] == "flagged"
+    assert f.users["k1ng"].flagged(f.settings)
+    assert all(n["kind"] != "flagged" for n in f.notices["k1ng"])  # mods know, the user isn't told
+    assert "flag" not in str(f.view("t1", "k1ng", "en")["viewer"])
     for _ in range(10):
         f.submit("t1", Draft("k1ng", "fine comment", None))
-    assert not f.users["k1ng"].flagged
+    assert not f.users["k1ng"].flagged(f.settings)
 
 
 def test_severe_and_deliberately_hidden_is_blocked_otherwise_returned():
@@ -80,3 +85,19 @@ def test_one_reaction_of_each_type_per_person():
         f.submit("t2", Draft(who, "ugh", None))
     assert f.view("t2", "reader", "en")["post"]["reactions"] == {"😡": 2, "😢": 1}
     assert "already reacted" in f.notices["vex"][1]["text"]
+
+
+def test_second_opinion_only_helps_the_author():
+    first = Scripted(D(Category.DUPLICATE, target_id="s2"), D(Category.RUDE, rewrite="nicer"))
+    second = Scripted(D(Category.OK), D(Category.SPAM))
+    f = Forum.from_seed(first, SEED, second)
+    _, n1 = f.submit("t1", Draft("ana", "WAL? with my own benchmark numbers", None))
+    assert f.threads["t1"].comments["s2"].cosigners == ["ana"]
+    f.second_opinion(n1["decision_id"])  # reviewer says ok: overturned, co-sign undone, comment posted
+    assert f.threads["t1"].comments["s2"].cosigners == []
+    assert any(c.author == "ana" for c in f.threads["t1"].comments.values())
+
+    _, n2 = f.submit("t1", Draft("gus", "clown take", None))
+    f.second_opinion(n2["decision_id"])  # reviewer is harsher: first decision stands
+    assert n2["returned_id"] in f.returned
+    assert f.notices["gus"][-1]["kind"] == "second_opinion"

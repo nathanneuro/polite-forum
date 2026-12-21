@@ -57,6 +57,8 @@
     <div id="notices"></div>
   </section>
   <aside>
+    <h2>Moderator settings</h2>
+    <form id="settings" class="small" onsubmit="saveSettings(event)"></form>
     <h2>Moderator log (what the platform sees)</h2>
     <div id="users" class="small"></div>
     <div id="log"></div>
@@ -68,10 +70,20 @@ let replyTo = null;
 const esc = s => s.replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const reacts = r => Object.keys(r).length ? `<div class="reacts">${Object.entries(r).map(([e,n]) => `<span>${e} ${n}</span>`).join('')}</div>` : '';
 
+// Links point at the forum's checked copy, never at the live page.
+function linkify(text, links) {
+  let html = esc(text);
+  for (const l of links || []) {
+    const shown = [l.url, l.url.replace(/^https:\/\//, '')].find(u => html.includes(esc(u)));
+    if (shown) html = html.replace(esc(shown), `<a href="/cache/${l.snapshot_id}" target="_blank">${esc(l.title || l.url)}</a>`
+      + ` <span class="small">(copy saved ${l.fetched_at.slice(0, 10)})</span>`);
+  }
+  return html;
+}
 function body(item) {
-  if (!item.translation) return `<div>${esc(item.text)}</div>`;
-  return `<div>${esc(item.translation)}</div>
-    <div class="orig" id="o-${item.id}">${esc(item.text)}</div>
+  if (!item.translation) return `<div>${linkify(item.text, item.links)}</div>`;
+  return `<div>${linkify(item.translation, item.links)}</div>
+    <div class="orig" id="o-${item.id}">${linkify(item.text, item.links)}</div>
     <a class="act" onclick="$('o-${item.id}').style.display='block'">translated from ${item.language} · show original</a>`;
 }
 
@@ -96,9 +108,7 @@ async function load() {
     <div class="post"><div class="meta">@${p.author}</div>
       <h1>${esc(p.title_translation || p.title)}</h1>${body(p)}${reacts(p.reactions)}</div>
     ${tree('root')}`;
-  $('notices').innerHTML = v.viewer.flagged
-    ? `<div class="notice flagged">Your account is flagged for filter evasion (${v.viewer.strikes} strikes).</div>` : '';
-  $('notices').innerHTML += v.viewer.notices.slice().reverse().map(notice).join('');
+  $('notices').innerHTML = v.viewer.notices.slice().reverse().map(notice).join('');
   loadLog();
 }
 
@@ -114,6 +124,7 @@ function notice(n) {
       `<button class="ghost" onclick="editOwn('${n.returned_id}', ${esc(JSON.stringify(n.rewrite || n.original))})">Edit my own</button>
        <button class="ghost" onclick="drop('${n.returned_id}')">Drop it</button>`;
   }
+  if (n.appealable) extra += ` <button class="ghost" onclick="secondOpinion('${n.decision_id}', this)">Ask for a second opinion</button>`;
   return `<div class="notice ${n.kind}">${esc(n.text)}${extra}</div>`;
 }
 
@@ -142,13 +153,37 @@ async function send(url, payload) {
   await load();
 }
 async function accept(id) { await fetch(`/api/returned/${id}/accept`, {method:'POST'}); load(); }
+async function secondOpinion(id, btn) { btn.disabled = true; btn.textContent = 'asking a second model…';
+  await fetch(`/api/decisions/${id}/second-opinion`, {method:'POST'}); load(); }
 async function reactInstead(id) { await fetch(`/api/returned/${id}/react`, {method:'POST'}); load(); }
 async function drop(id) { await fetch(`/api/returned/${id}/drop`, {method:'POST'}); load(); }
 function editOwn(id, text) { $('text').value = text; $('text').dataset.returned = id; $('text').focus();
   $('replying').innerHTML = `editing your held-back comment · <button onclick="sendEdit()">Resubmit</button>`; }
 async function sendEdit() { const id = $('text').dataset.returned; await send(`/api/returned/${id}/edit`, {text: $('text').value}); }
 
+async function loadSettings() {
+  const s = await (await fetch('/api/settings')).json();
+  $('settings').innerHTML = Object.entries(s).map(([k, v]) => typeof v === 'boolean'
+    ? `<label style="display:block"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}> ${k.replaceAll('_', ' ')}</label>`
+    : `<label style="display:block">${k.replaceAll('_', ' ')} <input name="${k}" value="${v}" size="6"></label>`).join('')
+    + '<button>Save</button> <button type="button" class="ghost" onclick="refreshLinks()">Recheck due links now</button>'
+    + '<div id="refresh-out"></div>';
+}
+async function refreshLinks() {
+  const r = await (await fetch('/api/links/refresh', {method:'POST'})).json();
+  $('refresh-out').textContent = Object.keys(r).length
+    ? Object.entries(r).map(([u, o]) => `${u}: ${o}`).join(' · ') : 'no cached links are due for a recheck';
+}
+async function saveSettings(e) {
+  e.preventDefault();
+  const body = {};
+  for (const el of $('settings').elements) if (el.name) body[el.name] = el.type === 'checkbox' ? el.checked : Number(el.value);
+  await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+  loadSettings(); loadLog();
+}
+
 (async () => {
+  loadSettings();
   const ts = await (await fetch('/api/threads')).json();
   $('thread').innerHTML = ts.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('');
   ['thread','handle','lang'].forEach(id => $(id).addEventListener('change', load));

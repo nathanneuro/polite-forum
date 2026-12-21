@@ -14,6 +14,7 @@ class Category(StrEnum):
     CONTENTLESS = "contentless"
     SPAM = "spam"
     RUDE = "rude"
+    BAD_LINK = "bad_link"  # otherwise fine, but a link failed its check (never output by the classifier)
 
 
 class Action(StrEnum):
@@ -34,6 +35,7 @@ class Comment:
     language: str = "en"
     pivot: str = ""  # English, deobfuscated: what moderation compares against
     heaven: bool = False  # visible only to its author
+    links: dict[str, str] = field(default_factory=dict)  # url -> snapshot id readers are sent to
     cosigners: list[str] = field(default_factory=list)
     reactions: dict[str, set[str]] = field(default_factory=dict)  # emoji -> who reacted (one each per person)
 
@@ -90,26 +92,39 @@ class Decision:
     target_id: str | None = None  # comment merged into, or reacted to (None = the post)
     emoji: str | None = None  # the reaction; for a returned comment, the one offered instead
     rewrite: str | None = None
+    links: dict[str, str] = field(default_factory=dict)  # checked links: url -> snapshot id
+    link_notes: list[str] = field(default_factory=list)  # every link verdict, for the log
     cost_usd: float = 0.0
     latency_s: float = 0.0
 
 
 @dataclass
-class UserRecord:
-    """Filter-evasion history. Flags are visible to the user and wear off."""
+class Settings:
+    """Thresholds a forum's moderators set on their settings page. These are the defaults."""
 
-    strikes: float = 0.0  # CLEAR evasion = 1, SUSPECTED = 0.5
+    heaven_ban_after_spam: int = 2  # spam verdicts before every later comment is hidden too
+    flag_at_strikes: float = 1.0  # evasion strikes before an account is flagged (mods see it, users don't)
+    suspected_evasion_strike: float = 0.5  # a CLEAR evasion is 1 strike
+    forgive_after_clean: int = 10  # comments posted cleanly in a row that remove one strike
+    lexical_spam_min_hits: int = 3  # spam patterns needed to skip the LLM (fewer go to it as hints)
+    check_links: bool = True  # fetch, judge and cache linked pages before a comment is shown
+    max_link_bytes: int = 5_000_000
+    refresh_links_every_days: int = 122  # recheck cached pages about every 4 months; keep a new version only if better
+
+
+@dataclass
+class UserRecord:
+    """What moderators know about an account. Never shown to the account's owner."""
+
+    strikes: float = 0.0
     clean_streak: int = 0  # consecutive comments posted without trouble since the last strike
     spam_count: int = 0
 
-    @property
-    def flagged(self) -> bool:
-        return self.strikes >= 1.0
+    def flagged(self, s: Settings) -> bool:
+        return self.strikes >= s.flag_at_strikes
 
-    @property
-    def heaven_banned(self) -> bool:
-        # Two spam verdicts, so a single false positive cannot silently ban a human.
-        return self.spam_count >= 2
+    def heaven_banned(self, s: Settings) -> bool:
+        return self.spam_count >= s.heaven_ban_after_spam
 
 
 def action_for(category: Category, emoji: str | None, evasion: Evasion, severity: Severity) -> Action:
@@ -124,6 +139,6 @@ def action_for(category: Category, emoji: str | None, evasion: Evasion, severity
         return Action.REACT if emoji else Action.BLOCK
     if category is Category.SPAM:
         return Action.HEAVEN
-    if category is Category.RUDE:
+    if category in (Category.RUDE, Category.BAD_LINK):
         return Action.RETURN
     raise ValueError(category)

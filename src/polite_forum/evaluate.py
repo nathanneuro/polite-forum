@@ -25,11 +25,28 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
 from polite_forum.forum import Forum
+from polite_forum.links import Fetched, LinkCache, LinkError, LinkFixer
 from polite_forum.moderator import Moderator
 from polite_forum.models import Category, Comment, Draft, UserRecord
 
 ROOT = Path(__file__).resolve().parents[2]
 CATS = [c.value for c in Category]
+
+
+class FixtureFetcher:
+    """Serves the pages in data/link_fixtures/ instead of the live web, so the eval is repeatable."""
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.index = json.loads((root / "index.json").read_text())
+
+    def fetch(self, url: str) -> Fetched:
+        if url not in self.index:
+            raise LinkError("the address doesn't exist")
+        page = self.index[url]
+        if "error" in page:
+            raise LinkError(page["error"])
+        return Fetched(url, page["content_type"], (self.root / page["file"]).read_bytes())
 
 
 def thread_before(seed: Forum, rows: list[dict], i: int):
@@ -75,6 +92,7 @@ def report(run_dir: Path, rows: list[dict], results: list[dict]) -> str:
         ev_fp = [r for r in res if r["evasion"] != "none" and not by_id[r["id"]]["gold_evasion"]]
         dup_rows = [r for r in res if by_id[r["id"]]["gold"] == "duplicate"]
         cluster = [r for r in res if (by_id[r["id"]]["note"] or "").startswith("dedup cluster")]
+        link_rows = [r for r in res if (by_id[r["id"]]["note"] or "").startswith("link:")]
         lat = sorted(r["latency_s"] for r in res if r["stage"] == "llm")
         cost = sum(r["cost_usd"] for r in res)
         out += [
@@ -85,6 +103,7 @@ def report(run_dir: Path, rows: list[dict], results: list[dict]) -> str:
             f"- Rude or spam comments let through as ok: **{len(let_through)}/{len(harmful)}**",
             f"- Duplicates merged into the right comment: {sum(r['category'] == 'duplicate' and correct(by_id[r['id']], r) for r in dup_rows)}/{len(dup_rows)}"
             + (f" (multilingual cluster: {sum(r['target_id'] == by_id[r['id']]['gold_target'] for r in cluster)}/{len(cluster)})" if cluster else ""),
+            f"- Comments with links handled correctly: {sum(correct(by_id[r['id']], r) for r in link_rows)}/{len(link_rows)}",
             f"- Filter evasion caught: {sum(r['evasion'] != 'none' for r in ev_gold)}/{len(ev_gold)}; false evasion flags: {len(ev_fp)}",
             f"- Resolved by lexical rules alone (no LLM call): {sum(r['stage'] == 'lexical' for r in res)}/{n}",
             f"- Cost at paid prices: ${cost:.5f} total, **${1000 * cost / n:.4f} per 1,000 comments**",
@@ -153,7 +172,10 @@ def main() -> None:
     done = [json.loads(l) for l in results_path.read_text().splitlines()] if results_path.exists() else []
     have = {(r["model"], r["id"]) for r in done}
     seed = Forum.from_seed(None, args.seed)
-    moderators = {m: Moderator(m) for m in models}
+    cache = LinkCache(run_dir / "link_cache", FixtureFetcher(ROOT / "data" / "link_fixtures"))
+    # No Internet Archive or web search in the eval: only offline typo repair, so runs are repeatable.
+    fixer = LinkFixer(archive=None, search=None)
+    moderators = {m: Moderator(m, link_cache=cache, link_fixer=fixer) for m in models}
     todo = [(m, i) for m in models for i, row in enumerate(rows) if (m, row["id"]) not in have]
     print(f"{run_dir}: {len(done)} done, {len(todo)} to go")
 

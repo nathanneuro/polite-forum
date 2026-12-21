@@ -1,0 +1,29 @@
+{
+ "https://sqlite.example.org/wal.html": {
+  "file": "wal.html",
+  "content_type": "text/html"
+ },
+ "https://dbperf-digest.example/sqlite-vs-postgres-2026": {
+  "file": "casino.html",
+  "content_type": "text/html"
+ },
+ "https://oldblog.example.net/sqlite-migrations": {
+  "error": "the page returned error 404"
+ },
+ "https://breadwiki.example/bakers-percentage": {
+  "file": "bakers.html",
+  "content_type": "text/html"
+ },
+ "https://cityresearch.example.edu/bike-lanes-retail-2023.pdf": {
+  "file": "study.pdf",
+  "content_type": "application/pdf"
+ },
+ "https://localnews.example/sports/friday-roundup": {
+  "file": "football.html",
+  "content_type": "text/html"
+ },
+ "https://www.sourdoughschool.com/cold-proofing": {
+  "file": "proofing.html",
+  "content_type": "text/html"
+ }
+}

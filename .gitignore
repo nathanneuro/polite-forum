@@ -8,3 +8,7 @@ wheels/
 
 # Virtual environments
 .venv
+
+# runtime cache of linked pages
+outputs/link_cache/
+.pytest_cache/

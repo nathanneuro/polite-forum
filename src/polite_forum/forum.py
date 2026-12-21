@@ -4,18 +4,16 @@ import itertools
 import json
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from polite_forum.moderator import Moderator
-from polite_forum.models import Action, Comment, Decision, Draft, Evasion, Post, Thread, UserRecord
-
-CLEAN_STREAK_TO_FORGIVE = 10  # posted comments in a row that remove one evasion strike
+from polite_forum.models import Action, Comment, Decision, Draft, Evasion, Post, Settings, Thread, UserRecord
 
 
 @dataclass
 class Returned:
-    """A rude comment handed back to its author."""
+    """A comment handed back to its author: rude, or with a link that failed its check."""
 
     id: str
     thread_id: str
@@ -25,6 +23,23 @@ class Returned:
     reason: str
     language: str
     pivot: str
+    links: dict[str, str]  # links that passed, url -> snapshot id
+
+
+@dataclass
+class Moderated:
+    """A decision that was carried out, with what it would take to reverse it."""
+
+    id: str
+    thread_id: str
+    draft: Draft
+    decision: Decision
+    undo: list = field(default_factory=list)
+    appealed: bool = False
+
+
+# Lower is better for the author. A second opinion only takes effect if it is strictly lower.
+LENIENCY = {"ok": 0, "duplicate": 1, "contentless": 1, "bad_link": 2, "rude": 2, "spam": 3}
 
 
 def _reactions(seed_item: dict) -> dict[str, set[str]]:
@@ -41,8 +56,11 @@ def _react(target, emoji: str, user: str) -> bool:
 
 
 class Forum:
-    def __init__(self, moderator: Moderator):
+    def __init__(self, moderator: Moderator, second: Moderator | None = None):
         self.moderator = moderator
+        self.second = second  # a different model, for second opinions
+        self.moderated: dict[str, Moderated] = {}
+        self.settings = moderator.settings if moderator else Settings()
         self.threads: dict[str, Thread] = {}
         self.users: dict[str, UserRecord] = defaultdict(UserRecord)
         self.notices: dict[str, list[dict]] = defaultdict(list)
@@ -52,9 +70,9 @@ class Forum:
         self._ids = itertools.count(1)
 
     @classmethod
-    def from_seed(cls, moderator: Moderator, path: Path) -> "Forum":
+    def from_seed(cls, moderator: Moderator, path: Path, second: Moderator | None = None) -> "Forum":
         """Load threads whose comments are taken as already moderated and posted."""
-        forum = cls(moderator)
+        forum = cls(moderator, second)
         for t in json.loads(path.read_text()):
             thread = Thread(Post(t["id"], t["author"], t["title"], t["text"], _reactions(t),
                                  t.get("language", "en")))
@@ -75,78 +93,116 @@ class Forum:
         self.notices[user].append(notice)
         return notice
 
-    def _post(self, thread: Thread, draft: Draft, language: str, pivot: str, heaven: bool = False) -> Comment:
-        c = Comment(self._new_id(), draft.author, draft.text, draft.parent_id, language=language, pivot=pivot, heaven=heaven)
+    def _post(self, thread: Thread, draft: Draft, language: str, pivot: str, heaven: bool = False,
+              links: dict[str, str] | None = None) -> Comment:
+        c = Comment(self._new_id(), draft.author, draft.text, draft.parent_id, language=language, pivot=pivot,
+                    heaven=heaven, links=links or {})
         thread.comments[c.id] = c
         return c
 
     def submit(self, thread_id: str, draft: Draft) -> tuple[Decision, dict | None]:
+        d = self.moderator.moderate(self.threads[thread_id], draft, self.users[draft.author])
+        self.log.append({"thread_id": thread_id, "author": draft.author, "text": draft.text, **asdict(d)})
+        return d, self._apply(thread_id, draft, d)
+
+    def _apply(self, thread_id: str, draft: Draft, d: Decision, prefix: str = "") -> dict | None:
+        """Carry out a decision. Records how to undo it, in case a second opinion overturns it."""
         thread = self.threads[thread_id]
         record = self.users[draft.author]
-        d = self.moderator.moderate(thread, draft, record)
-        self.log.append({"thread_id": thread_id, "author": draft.author, "text": draft.text, **asdict(d)})
-        notice = None
+        m = Moderated(self._new_id(), thread_id, draft, d)
+        self.moderated[m.id] = m
 
         if d.action is Action.POST:
-            c = self._post(thread, draft, d.language, d.pivot_text)
+            c = self._post(thread, draft, d.language, d.pivot_text, links=d.links)
             record.clean_streak += 1
-            if record.strikes and record.clean_streak >= CLEAN_STREAK_TO_FORGIVE:
+            if record.strikes and record.clean_streak >= self.settings.forgive_after_clean:
                 record.strikes, record.clean_streak = max(0.0, record.strikes - 1), 0
-            return d, {"kind": "posted", "comment_id": c.id}
+            fixed = [n for n in d.link_notes if ": FIXED." in n]
+            if fixed or prefix:
+                self._notify(draft.author, "posted", prefix + (" We repaired a broken link in your comment: "
+                             + "; ".join(fixed) if fixed else ""))
+            return {"kind": "posted", "comment_id": c.id}
 
         if d.action is Action.HEAVEN:
-            # The spammer sees their comment as if posted. No notice: that is the point.
+            # The spammer sees their comment as if posted. No notice, and no appeal: that is the point.
             record.spam_count += 1
             self._post(thread, draft, d.language, d.pivot_text, heaven=True)
-            return d, None
+            return None
 
         if d.evasion is not Evasion.NONE:
-            was_flagged = record.flagged
-            record.strikes += 1.0 if d.evasion is Evasion.CLEAR else 0.5
+            # Moderator-only information: the author is not told about strikes or flags.
+            strike = 1.0 if d.evasion is Evasion.CLEAR else self.settings.suspected_evasion_strike
+            record.strikes += strike
             record.clean_streak = 0
-            if record.flagged and not was_flagged:
-                self._notify(draft.author, "flagged",
-                             "Your comment looked like an attempt to disguise rudeness from the filter. Your account "
-                             "is flagged: your comments will get a closer look until you've posted "
-                             f"{CLEAN_STREAK_TO_FORGIVE} without trouble.")
+            m.undo.append(lambda: setattr(record, "strikes", max(0.0, record.strikes - strike)))
 
         if d.action is Action.MERGE:
             target = thread.comments[d.target_id]
             if draft.author != target.author and draft.author not in target.cosigners:
                 target.cosigners.append(draft.author)
-            notice = self._notify(
-                draft.author, "merged",
-                f"@{target.author} already made this point, so we added your name to their comment instead of "
-                "posting a copy. If you have something new to add, a new argument, example or question, "
-                "reply with that and it will get its own comment.",
-                target_id=target.id, target_text=target.text)
+                m.undo.append(lambda: target.cosigners.remove(draft.author))
+            text = (f"@{target.author} already made this point, so we added your name to their comment instead of "
+                    "posting a copy. If you have something new to add, a new argument, example or question, "
+                    "reply with that and it will get its own comment.")
+            notice = self._notify(draft.author, "merged", prefix + text, target_id=target.id, target_text=target.text)
 
         elif d.action is Action.REACT:
             target = thread.post if d.target_id is None else thread.comments[d.target_id]
             where = "the post" if d.target_id is None else f"@{target.author}'s comment"
             if _react(target, d.emoji, draft.author):
+                m.undo.append(lambda: target.reactions[d.emoji].discard(draft.author))
                 text = f"Your comment said what a {d.emoji} says, so we added a {d.emoji} to {where} instead."
             else:
                 text = f"Your comment said what a {d.emoji} says, and you've already reacted {d.emoji} to {where}: one of each per person."
-            notice = self._notify(draft.author, "reacted", text)
+            notice = self._notify(draft.author, "reacted", prefix + text)
 
         elif d.action is Action.BLOCK:
             text = ("Your comment wasn't posted: it doesn't add anything to the discussion yet."
                     if d.category == "contentless" else
-                    f"Your comment wasn't posted: {d.reason} Deliberately disguising content like this is not allowed.")
-            notice = self._notify(draft.author, "blocked", text)
+                    "Your comment wasn't posted: it breaks the forum's rule against attacking people.")
+            notice = self._notify(draft.author, "blocked", prefix + text)
 
-        elif d.action is Action.RETURN:
-            r = Returned(self._new_id(), thread_id, draft, d.rewrite, d.emoji, d.reason, d.language, d.pivot_text)
+        else:
+            assert d.action is Action.RETURN, d.action
+            r = Returned(self._new_id(), thread_id, draft, d.rewrite, d.emoji, d.reason, d.language, d.pivot_text, d.links)
             self.returned[r.id] = r
-            notice = self._notify(
-                draft.author, "returned",
-                "Your comment was held back as unkind or inflammatory. "
-                + ("Here is a version that keeps your point. Post it as is, edit your own, or drop it."
-                   if r.rewrite else "Without the attack there's nothing left to post, but you can write a new version"
-                   + (f" or react with {r.emoji} to say how you feel." if r.emoji else ".")),
-                returned_id=r.id, original=draft.text, rewrite=r.rewrite, emoji=r.emoji, reason=d.reason)
-        return d, notice
+            m.undo.append(lambda: self.returned.pop(r.id, None))
+            if d.category == "bad_link":
+                broken = [n for n in d.link_notes if ": UNREACHABLE." in n]
+                text = (f"Please fix the broken link before this can be posted: {'; '.join(broken)}" if broken else
+                        f"Your comment is held because its link doesn't fit the discussion: {d.reason} "
+                        + ("You can post it without that link, edit it, or drop it." if r.rewrite else "You can edit it or drop it."))
+            else:
+                text = ("Your comment was held back as unkind or inflammatory. "
+                        + ("Here is a version that keeps your point. Post it as is, edit your own, or drop it."
+                           if r.rewrite else "Without the attack there's nothing left to post, but you can write a new version"
+                           + (f" or react with {r.emoji} to say how you feel." if r.emoji else ".")))
+            notice = self._notify(draft.author, "returned", prefix + text,
+                                  returned_id=r.id, original=draft.text, rewrite=r.rewrite, emoji=r.emoji, reason=d.reason)
+        notice["decision_id"] = m.id
+        return notice
+
+    def second_opinion(self, decision_id: str) -> dict | None:
+        """A different model judges the comment from scratch. It can only help the author: a more lenient
+        verdict replaces the first (whose effects are undone); otherwise the first stands."""
+        m = self.moderated[decision_id]
+        assert not m.appealed, "one second opinion per comment"
+        assert m.decision.action is not Action.HEAVEN
+        m.appealed = True
+        reviewer = self.second or self.moderator
+        d2 = reviewer.moderate(self.threads[m.thread_id], m.draft, UserRecord())
+        overturn = LENIENCY[d2.category] < LENIENCY[m.decision.category]
+        self.log.append({"thread_id": m.thread_id, "author": m.draft.author, "text": m.draft.text,
+                         "second_opinion_of": decision_id, "first": m.decision.category, "overturned": overturn,
+                         "reviewer": reviewer.llm.model, **asdict(d2)})
+        who = f"A second model ({reviewer.llm.model})"
+        if not overturn:
+            same = d2.category == m.decision.category
+            return self._notify(m.draft.author, "second_opinion",
+                                f"{who} {'agreed' if same else 'also stopped this comment'}: {d2.reason} The decision stands.")
+        for undo in m.undo:
+            undo()
+        return self._apply(m.thread_id, m.draft, d2, prefix=f"{who} disagreed with the first decision: {d2.reason} ")
 
     def accept_rewrite(self, returned_id: str) -> Comment:
         """Post the suggested rewrite. It is not re-moderated: the classifier already found the
@@ -157,7 +213,8 @@ class Forum:
         record = self.users[r.draft.author]
         record.clean_streak += 1
         pivot = r.rewrite if r.language == "en" else self.moderator.translate(r.rewrite, "en")[0]
-        return self._post(thread, Draft(r.draft.author, r.rewrite, r.draft.parent_id), r.language, pivot)
+        kept = {u: sid for u, sid in r.links.items() if u in r.rewrite or u.removeprefix("https://") in r.rewrite}
+        return self._post(thread, Draft(r.draft.author, r.rewrite, r.draft.parent_id), r.language, pivot, links=kept)
 
     def react_instead(self, returned_id: str) -> None:
         r = self.returned.pop(returned_id)
@@ -189,8 +246,13 @@ class Forum:
             for (text, _), (out, _u) in zip(todo, pool.map(lambda tl: self.moderator.translate(tl[0], reader_language), todo)):
                 self.translations[(text, reader_language)] = out
 
+        def link_info(url: str, sid: str) -> dict:
+            snap = self.moderator.link_cache.get(self.moderator.link_cache.index.get(url, sid))  # current approved copy
+            return {"url": url, "snapshot_id": snap.id, "title": snap.title, "fetched_at": snap.fetched_at}
+
         def item(c: Comment) -> dict:
             return {"id": c.id, "author": c.author, "text": c.text, "parent_id": c.parent_id,
+                    "links": [link_info(u, sid) for u, sid in c.links.items()],
                     "language": c.language, "translation": self._translated(c.text, c.language, reader_language),
                     "cosigners": c.cosigners, "reactions": {e: len(u) for e, u in c.reactions.items()}}
 
@@ -201,7 +263,8 @@ class Forum:
                      "translation": self._translated(p.text, post_language, reader_language),
                      "reactions": {e: len(u) for e, u in p.reactions.items()}},
             "comments": [item(c) for c in comments],
-            "viewer": {"handle": viewer, "flagged": self.users[viewer].flagged,
-                       "strikes": self.users[viewer].strikes,
-                       "notices": [{**n, "pending": n.get("returned_id") in self.returned} for n in self.notices[viewer]]},
+            "viewer": {"handle": viewer,
+                       "notices": [{**n, "pending": n.get("returned_id") in self.returned,
+                                    "appealable": n.get("decision_id") in self.moderated
+                                    and not self.moderated[n["decision_id"]].appealed} for n in self.notices[viewer]]},
         }

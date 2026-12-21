@@ -18,6 +18,7 @@ RETRY_STATUS = {429, 500, 502, 503, 504}
 # endpoints. From https://openrouter.ai/api/v1/models, 2026-12-21.
 PAID_PRICE = {
     "nvidia/nemotron-3.5-super-vl": (0.15, 0.47),
+    "nvidia/nemotron-3.5-lightning": (0.025, 0.10),
     "google/gemma-4-26b-a4b-it": (0.07, 0.30),
     "qwen/qwen4-35b-a3b": (0.02, 0.15),
     "mistralai/mistral-5-nano": (0.042, 0.12),

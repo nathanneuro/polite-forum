@@ -7,6 +7,7 @@ README.md first; it states the rules and the results.
 - `src/polite_forum/lexical.py`: deobfuscation, stock phrases, spam regexes, similarity retrieval. No network.
 - `src/polite_forum/prompts.py`: every prompt and JSON schema. The rubric adapts Scott Alexander's SSC/ACX
   definitions of kind/necessary; Nathan said to take his definitions as inspiration but NOT his consequences.
+- `src/polite_forum/links.py`: link fetching (SSRF-guarded), saved copies, repair, scheduled refresh.
 - `src/polite_forum/moderator.py`: the pipeline. `forum.py`: state, notices, heaven-bans, strikes, translation.
 - `src/polite_forum/app.py` + `static/index.html`: FastAPI demo. `evaluate.py`: eval runner.
 - `data/demo_threads.json`: seed threads. `data/eval_comments.jsonl`: labeled comments (gold, gold_alt,
@@ -16,8 +17,12 @@ README.md first; it states the rules and the results.
 - Rude humans always get the chance to rephrase. Exception: severe AND clearly deliberate evasion -> blocked.
 - Spam bots get no courtesy: silent heaven-ban. Claude added: account-level heaven-ban only after 2 spam
   verdicts, so one false positive can't silently ban a human; all heaven-bans are in the moderator log.
-- Evasion flags are visible to the user and wear off after 10 clean comments (Claude's proposal; not yet
-  explicitly confirmed by Nathan).
+- Evasion flags are moderator-only information; users are not told. They wear off after 10 clean comments.
+- All thresholds are moderator settings (a real forum would have a settings page); defaults are just defaults.
+- Links: check before showing, serve the saved copy (anti bait-and-switch, anti link rot), bare links are
+  not spam, repair broken links when possible (typo, Internet Archive, same-site search) else ask the author
+  to fix; recheck saved copies ~every 4 months, replace only if the information improved.
+- Second opinions: any visible decision can be appealed once to a different model; appeals only help.
 - Translate everything into the reader's language.
 - Emotion is legitimate, attacks are not: rewrites keep the author's strength of feeling as their own feeling;
   pure emotion with no information becomes an emoji (😡, 😢...). Rude authors may react with an emoji instead.
