@@ -128,3 +128,24 @@ def test_translation_is_from_the_original_and_respects_mixed_languages():
     assert "English pivot, used only by moderation" not in mod.translated  # never translated from the pivot
     stored = [c for c in f.threads["t1"].comments.values() if c.author == "felipe"][0]
     assert stored.text == "Activé WAL mode, and it fixed the p99." and stored.languages == ["es", "en"]
+
+
+def test_new_comments_are_pretranslated_and_stored():
+    spanish = D(Category.OK, languages=["es"])
+    spanish.pivot_text, spanish.pivot_is_translation = "Same thing happened to us.", True
+    mod = Scripted(spanish, D(Category.OK))
+    f = Forum.from_seed(mod, SEED)
+    f.submit("t1", Draft("sofia", "Lo mismo nos pasó.", None))
+    sofia = next(c for c in f.threads["t1"].comments.values() if c.author == "sofia")
+    assert sofia.translations == {"en": "Same thing happened to us."}  # reused moderation's translation
+    assert mod.translated == []  # ...so no extra call
+
+    f.settings.pretranslate_languages = ["fr"]  # a primarily French site
+    f.pretranslate_all()  # backfill
+    assert sofia.translations["fr"] == "[fr] Lo mismo nos pasó." and "fr" in f.threads["t1"].post.translations
+    f.submit("t1", Draft("ollie", "Same-box Postgres closes the gap.", None))
+    ollie = next(c for c in f.threads["t1"].comments.values() if c.author == "ollie")
+    assert ollie.translations == {"fr": "[fr] Same-box Postgres closes the gap."}  # made at posting time
+    calls = len(mod.translated)
+    f.view("t1", "reader", "fr")
+    assert len(mod.translated) == calls  # reading costs nothing: it was all pre-made

@@ -166,6 +166,8 @@ async function loadSettings() {
   const s = await (await fetch('/api/settings')).json();
   $('settings').innerHTML = Object.entries(s).map(([k, v]) => typeof v === 'boolean'
     ? `<label style="display:block"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}> ${k.replaceAll('_', ' ')}</label>`
+    : Array.isArray(v)
+    ? `<label style="display:block">${k.replaceAll('_', ' ')} <input name="${k}" data-list="1" value="${v.join(', ')}" size="10"></label>`
     : `<label style="display:block">${k.replaceAll('_', ' ')} <input name="${k}" value="${v}" size="6"></label>`).join('')
     + '<button>Save</button> <button type="button" class="ghost" onclick="refreshLinks()">Recheck due links now</button>'
     + '<div id="refresh-out"></div>';
@@ -178,7 +180,8 @@ async function refreshLinks() {
 async function saveSettings(e) {
   e.preventDefault();
   const body = {};
-  for (const el of $('settings').elements) if (el.name) body[el.name] = el.type === 'checkbox' ? el.checked : Number(el.value);
+  for (const el of $('settings').elements) if (el.name)
+    body[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.list ? el.value : Number(el.value);
   await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
   loadSettings(); loadLog();
 }

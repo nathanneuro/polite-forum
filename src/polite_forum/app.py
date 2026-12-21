@@ -126,9 +126,15 @@ def get_settings():
 
 @app.post("/api/settings")
 def set_settings(body: dict):
+    before = list(forum.settings.pretranslate_languages)
     for k, v in body.items():
         assert hasattr(forum.settings, k), f"unknown setting {k}"
-        setattr(forum.settings, k, type(getattr(forum.settings, k))(v))
+        current = getattr(forum.settings, k)
+        if isinstance(current, list):
+            v = [x.strip() for x in v.split(",") if x.strip()] if isinstance(v, str) else list(v)
+        setattr(forum.settings, k, type(current)(v))
+    if forum.settings.pretranslate_languages != before:
+        forum.pretranslate_all()  # backfill existing posts and comments
     return asdict(forum.settings)
 
 
@@ -156,4 +162,5 @@ def main() -> None:
     second = Moderator(args.second_opinion_model, settings=moderator.settings, link_cache=moderator.link_cache,
                        link_fixer=moderator.link_fixer)
     forum = Forum.from_seed(moderator, args.seed, second)
+    forum.pretranslate_all()
     uvicorn.run(app, host="127.0.0.1", port=args.port)

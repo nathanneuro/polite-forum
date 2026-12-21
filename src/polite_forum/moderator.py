@@ -46,7 +46,7 @@ class Moderator:
             return lex(Category.CONTENTLESS, f"emoji only: {''.join(found)}", target_id=draft.parent_id,
                        emoji=emoji, languages=[], pivot_text=deob.text)
 
-        languages, pivot = ["en"], deob.text
+        languages, pivot, translated = ["en"], deob.text, False
         if not lexical.looks_english(deob.text):
             out, u = self.llm.json(prompts.TO_ENGLISH_SYSTEM, deob.text, prompts.TO_ENGLISH_SCHEMA, "to_english")
             usage += u
@@ -55,6 +55,8 @@ class Moderator:
                 # Small models sometimes copy mixed-language text unchanged; the explicit translator doesn't.
                 pivot, u = self.translate(deob.text, "en", languages)
                 usage += u
+            # Deobfuscation changed nothing, so the pivot is also the English translation of what was written.
+            translated = deob.text == draft.text and languages != ["en"]
 
         norm = lexical.normalize(pivot)
         if not deob.notes:
@@ -69,7 +71,7 @@ class Moderator:
             # Every link gets checked, so a link by itself is no evidence of anything.
             spam_hits = [h for h in spam_hits if not h.startswith("link: ")]
         if len(spam_hits) >= self.settings.lexical_spam_min_hits:
-            return lex(Category.SPAM, "spam patterns: " + "; ".join(spam_hits), languages=languages, pivot_text=pivot,
+            return lex(Category.SPAM, "spam patterns: " + "; ".join(spam_hits), languages=languages, pivot_text=pivot, pivot_is_translation=translated,
                        evasion=Evasion.CLEAR if deob.watch_hits else Evasion.NONE)
 
         # Links are checked before the comment is judged: a bad link settles the matter without a
@@ -86,7 +88,7 @@ class Moderator:
 
         def link_stop(category: Category, bad: list, rewrite: str | None = None) -> Decision:
             return done(Decision(category, action_for(category, None, Evasion.NONE, Severity.MILD), "link check",
-                                 "; ".join(v.evidence() for v in bad), languages=languages, pivot_text=pivot,
+                                 "; ".join(v.evidence() for v in bad), languages=languages, pivot_text=pivot, pivot_is_translation=translated,
                                  rewrite=rewrite, link_notes=notes))
 
         if ads := [v for v in verdicts if v.kind == "advertising"]:
@@ -101,7 +103,7 @@ class Moderator:
         copy_of = lexical.near_copy(pivot, visible)
         if copy_of and not deob.notes:
             return lex(Category.DUPLICATE, f"near-verbatim copy of {copy_of}", target_id=copy_of,
-                       languages=languages, pivot_text=pivot, links={v.url: v.snapshot_id for v in verdicts},
+                       languages=languages, pivot_text=pivot, pivot_is_translation=translated, links={v.url: v.snapshot_id for v in verdicts},
                        link_notes=notes)
 
         candidates = [thread.comments[cid] for cid in lexical.similar(pivot, visible)]
@@ -157,7 +159,7 @@ class Moderator:
                     break
                 why = f"{reason}\nA previous suggestion, {rw['rewrite']!r}, was still unkind: {check['reason']}"
 
-        return done(Decision(category, action, "llm", reason, languages=languages, pivot_text=pivot,
+        return done(Decision(category, action, "llm", reason, languages=languages, pivot_text=pivot, pivot_is_translation=translated,
                              evasion=evasion, severity=severity, target_id=target, emoji=emoji, rewrite=rewrite,
                              links={v.url: v.snapshot_id for v in verdicts}, link_notes=notes))
 

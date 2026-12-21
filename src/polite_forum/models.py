@@ -36,6 +36,7 @@ class Comment:
     # shown; readers' translations are made from it directly, never via the English pivot.
     languages: list[str] = field(default_factory=lambda: ["en"])
     pivot: str = ""  # English, deobfuscated: used only inside moderation, never shown
+    translations: dict[str, str] = field(default_factory=dict)  # language -> translation of the original text
     heaven: bool = False  # visible only to its author
     links: dict[str, str] = field(default_factory=dict)  # url -> snapshot id readers are sent to
     cosigners: list[str] = field(default_factory=list)
@@ -50,6 +51,8 @@ class Post:
     text: str
     reactions: dict[str, set[str]] = field(default_factory=dict)  # emoji -> who reacted (one each per person)
     languages: list[str] = field(default_factory=lambda: ["en"])
+    translations: dict[str, str] = field(default_factory=dict)  # language -> translation of the text
+    title_translations: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -89,6 +92,7 @@ class Decision:
     reason: str
     languages: list[str] = field(default_factory=lambda: ["en"])  # every language the author wrote in
     pivot_text: str = ""  # deobfuscated English text that moderation actually judged
+    pivot_is_translation: bool = False  # pivot is an English translation of the original as written
     evasion: Evasion = Evasion.NONE
     severity: Severity = Severity.MILD
     target_id: str | None = None  # comment merged into, or reacted to (None = the post)
@@ -111,6 +115,9 @@ class Settings:
     lexical_spam_min_hits: int = 3  # spam patterns needed to skip the LLM (fewer go to it as hints)
     check_links: bool = True  # fetch, judge and cache linked pages before a comment is shown
     max_link_bytes: int = 5_000_000
+    # Languages every new comment is translated into as soon as it is posted, so no reader waits.
+    # A primarily French site would use ["fr"]. Other languages are translated on first read.
+    pretranslate_languages: list[str] = field(default_factory=lambda: ["en"])
     refresh_links_every_days: int = 122  # recheck cached pages about every 4 months; keep a new version only if better
 
 

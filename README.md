@@ -26,8 +26,11 @@ which doubles as a running measure of how reliable the first model is.
 
 **Translation.** The comment as written, in the author's own phrasing and language or languages,
 is what the forum keeps. Readers see it in their own language, translated in one step from that
-original (cached per text and language), with "show original"; a comment already entirely in the
-reader's language isn't touched. Mixed-language comments are common, so each comment records every
+original and stored on the comment, with "show original"; a comment already entirely in the reader's language
+isn't touched. Translations into the forum's main languages (a moderator setting, `pretranslate_languages`:
+English by default, French for a mostly French site) are made the moment a comment is posted, so no
+reader waits; for English this is usually free, since moderation already made an English version
+straight from the original. Other languages are translated on first read, then stored. Mixed-language comments are common, so each comment records every
 language it uses, and when a reader's language is one of them, those parts are kept word for word
 and only the rest is translated. Separately, moderation works on an English "pivot" so that a
 Spanish repeat of a Japanese comment is still recognized as a repeat; the pivot is internal and
