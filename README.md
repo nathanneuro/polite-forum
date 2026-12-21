@@ -24,9 +24,14 @@ second model is more lenient, its decision replaces the first and the first one'
 reaction, strike) are undone; otherwise the decision stands. Disagreements go in the moderator log,
 which doubles as a running measure of how reliable the first model is.
 
-**Translation.** Every comment gets an English "pivot" when it's submitted; moderation compares
-pivots, so a Spanish repeat of a Japanese comment is still a repeat. Readers see every post and
-comment in their own language (translated on read, cached per text and language), with "show original".
+**Translation.** The comment as written, in the author's own phrasing and language or languages,
+is what the forum keeps. Readers see it in their own language, translated in one step from that
+original (cached per text and language), with "show original"; a comment already entirely in the
+reader's language isn't touched. Mixed-language comments are common, so each comment records every
+language it uses, and when a reader's language is one of them, those parts are kept word for word
+and only the rest is translated. Separately, moderation works on an English "pivot" so that a
+Spanish repeat of a Japanese comment is still recognized as a repeat; the pivot is internal and
+never shown or translated onward, which avoids the rare-language → English → rare-language round trip.
 
 **Emotion is welcome; attacks aren't.** Some argue rudeness serves a purpose: emphasis, and letting
 people in a heightened state take part. This design meets that need differently. The suggested

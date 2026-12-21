@@ -14,13 +14,15 @@ class Scripted:
         self.decisions = list(decisions)
         self.settings = Settings()
         self.llm = SimpleNamespace(model="scripted")
+        self.translated = []
 
     def moderate(self, thread, draft, record):
         if record.heaven_banned(self.settings):
             return Decision(Category.SPAM, Action.HEAVEN, "lexical", "account is heaven-banned")
         return self.decisions.pop(0)
 
-    def translate(self, text, lang):
+    def translate(self, text, lang, source_languages=()):
+        self.translated.append(text)
         return f"[{lang}] {text}", None
 
 
@@ -111,3 +113,18 @@ def test_link_free_version_of_a_held_comment_is_judged_in_full():
     assert notice["kind"] == "returned"
     result = f.accept_rewrite(notice["returned_id"])  # goes back through the moderator, which says contentless
     assert result["kind"] == "reacted" and notice["returned_id"] not in f.returned
+
+
+def test_translation_is_from_the_original_and_respects_mixed_languages():
+    mixed = D(Category.OK, languages=["es", "en"])
+    mixed.pivot_text = "English pivot, used only by moderation"
+    mod = Scripted(mixed, D(Category.OK, languages=["es"]))
+    f = Forum.from_seed(mod, SEED)
+    f.submit("t1", Draft("felipe", "Activé WAL mode, and it fixed the p99.", None))
+    f.submit("t1", Draft("sofia", "Lo mismo nos pasó.", None))
+    es = {c["author"]: c for c in f.view("t1", "reader", "es")["comments"]}
+    assert es["felipe"]["translation"] == "[es] Activé WAL mode, and it fixed the p99."  # mixed: still translated
+    assert es["sofia"]["translation"] is None  # all Spanish: shown as written
+    assert "English pivot, used only by moderation" not in mod.translated  # never translated from the pivot
+    stored = [c for c in f.threads["t1"].comments.values() if c.author == "felipe"][0]
+    assert stored.text == "Activé WAL mode, and it fixed the p99." and stored.languages == ["es", "en"]

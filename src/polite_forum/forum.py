@@ -21,7 +21,7 @@ class Returned:
     rewrite: str | None
     emoji: str | None  # reaction offered instead of posting
     reason: str
-    language: str
+    languages: list[str]
     pivot: str
     links: dict[str, str]  # links that passed, url -> snapshot id
     category: str  # "rude" or "bad_link"
@@ -76,10 +76,10 @@ class Forum:
         forum = cls(moderator, second)
         for t in json.loads(path.read_text()):
             thread = Thread(Post(t["id"], t["author"], t["title"], t["text"], _reactions(t),
-                                 t.get("language", "en")))
+                                 t.get("languages", ["en"])))
             for c in t["comments"]:
                 thread.comments[c["id"]] = Comment(
-                    c["id"], c["author"], c["text"], c.get("parent_id"), language=c.get("language", "en"),
+                    c["id"], c["author"], c["text"], c.get("parent_id"), languages=c.get("languages", ["en"]),
                     pivot=c.get("pivot", c["text"]), cosigners=c.get("cosigners", []),
                     reactions=_reactions(c),
                 )
@@ -94,9 +94,9 @@ class Forum:
         self.notices[user].append(notice)
         return notice
 
-    def _post(self, thread: Thread, draft: Draft, language: str, pivot: str, heaven: bool = False,
+    def _post(self, thread: Thread, draft: Draft, languages: list[str], pivot: str, heaven: bool = False,
               links: dict[str, str] | None = None) -> Comment:
-        c = Comment(self._new_id(), draft.author, draft.text, draft.parent_id, language=language, pivot=pivot,
+        c = Comment(self._new_id(), draft.author, draft.text, draft.parent_id, languages=languages, pivot=pivot,
                     heaven=heaven, links=links or {})
         thread.comments[c.id] = c
         return c
@@ -114,7 +114,7 @@ class Forum:
         self.moderated[m.id] = m
 
         if d.action is Action.POST:
-            c = self._post(thread, draft, d.language, d.pivot_text, links=d.links)
+            c = self._post(thread, draft, d.languages, d.pivot_text, links=d.links)
             record.clean_streak += 1
             if record.strikes and record.clean_streak >= self.settings.forgive_after_clean:
                 record.strikes, record.clean_streak = max(0.0, record.strikes - 1), 0
@@ -127,7 +127,7 @@ class Forum:
         if d.action is Action.HEAVEN:
             # The spammer sees their comment as if posted. No notice, and no appeal: that is the point.
             record.spam_count += 1
-            self._post(thread, draft, d.language, d.pivot_text, heaven=True)
+            self._post(thread, draft, d.languages, d.pivot_text, heaven=True)
             return None
 
         if d.evasion is not Evasion.NONE:
@@ -165,7 +165,7 @@ class Forum:
 
         else:
             assert d.action is Action.RETURN, d.action
-            r = Returned(self._new_id(), thread_id, draft, d.rewrite, d.emoji, d.reason, d.language, d.pivot_text, d.links,
+            r = Returned(self._new_id(), thread_id, draft, d.rewrite, d.emoji, d.reason, d.languages, d.pivot_text, d.links,
                          d.category)
             self.returned[r.id] = r
             m.undo.append(lambda: self.returned.pop(r.id, None))
@@ -219,9 +219,10 @@ class Forum:
         del self.returned[returned_id]
         thread = self.threads[r.thread_id]
         self.users[r.draft.author].clean_streak += 1
-        pivot = r.rewrite if r.language == "en" else self.moderator.translate(r.rewrite, "en")[0]
+        # The rewrite is stored in the author's language(s); the English pivot is for moderation only.
+        pivot = r.rewrite if r.languages == ["en"] else self.moderator.translate(r.rewrite, "en")[0]
         kept = {u: sid for u, sid in r.links.items() if u in r.rewrite or u.removeprefix("https://") in r.rewrite}
-        c = self._post(thread, Draft(r.draft.author, r.rewrite, r.draft.parent_id), r.language, pivot, links=kept)
+        c = self._post(thread, Draft(r.draft.author, r.rewrite, r.draft.parent_id), r.languages, pivot, links=kept)
         return {"kind": "posted", "comment_id": c.id}
 
     def react_instead(self, returned_id: str) -> None:
@@ -238,20 +239,27 @@ class Forum:
 
     # ------------------------------------------------------------ reading
 
-    def _translated(self, text: str, source_language: str, reader_language: str) -> str | None:
-        if source_language in (reader_language, "und"):
+    @staticmethod
+    def _needs_translation(languages: list[str], reader_language: str) -> bool:
+        """Untranslated if the reader's language is the only one used (or it has no words, like emoji)."""
+        return bool(languages) and set(languages) != {reader_language}
+
+    def _translated(self, text: str, languages: list[str], reader_language: str) -> str | None:
+        if not self._needs_translation(languages, reader_language):
             return None
-        return self.translations.get((text, reader_language))
+        return self.translations[(text, reader_language)]
 
     def view(self, thread_id: str, viewer: str, reader_language: str) -> dict:
         thread = self.threads[thread_id]
         comments = [c for c in thread.comments.values() if not c.heaven or c.author == viewer]
-        post_language = thread.post.language
-        todo = {(t, l) for t, l in [(thread.post.text, post_language), (thread.post.title, post_language)]
-                + [(c.text, c.language) for c in comments]
-                if l not in (reader_language, "und") and (t, reader_language) not in self.translations}
+        post_languages = thread.post.languages
+        # Always translate from the original text, in one step, never from the English pivot.
+        todo = {t: langs for t, langs in [(thread.post.text, post_languages), (thread.post.title, post_languages)]
+                + [(c.text, c.languages) for c in comments]
+                if self._needs_translation(langs, reader_language) and (t, reader_language) not in self.translations}
         with ThreadPoolExecutor(max_workers=8) as pool:
-            for (text, _), (out, _u) in zip(todo, pool.map(lambda tl: self.moderator.translate(tl[0], reader_language), todo)):
+            done = pool.map(lambda t: self.moderator.translate(t, reader_language, todo[t]), todo)
+            for text, (out, _u) in zip(todo, done):
                 self.translations[(text, reader_language)] = out
 
         def link_info(url: str, sid: str) -> dict:
@@ -261,14 +269,14 @@ class Forum:
         def item(c: Comment) -> dict:
             return {"id": c.id, "author": c.author, "text": c.text, "parent_id": c.parent_id,
                     "links": [link_info(u, sid) for u, sid in c.links.items()],
-                    "language": c.language, "translation": self._translated(c.text, c.language, reader_language),
+                    "languages": c.languages, "translation": self._translated(c.text, c.languages, reader_language),
                     "cosigners": c.cosigners, "reactions": {e: len(u) for e, u in c.reactions.items()}}
 
         p = thread.post
         return {
-            "post": {"id": p.id, "author": p.author, "title": p.title, "text": p.text, "language": post_language,
-                     "title_translation": self._translated(p.title, post_language, reader_language),
-                     "translation": self._translated(p.text, post_language, reader_language),
+            "post": {"id": p.id, "author": p.author, "title": p.title, "text": p.text, "languages": post_languages,
+                     "title_translation": self._translated(p.title, post_languages, reader_language),
+                     "translation": self._translated(p.text, post_languages, reader_language),
                      "reactions": {e: len(u) for e, u in p.reactions.items()}},
             "comments": [item(c) for c in comments],
             "viewer": {"handle": viewer,

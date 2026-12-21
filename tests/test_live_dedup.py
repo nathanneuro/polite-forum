@@ -40,3 +40,20 @@ def test_multilingual_paraphrases_merge_into_one_root():
     for lang in ["es", "ja"]:
         root = next(c for c in forum.view("t2", "reader", lang)["comments"] if c["id"] == root_id)
         assert root["translation"] and root["translation"] != root["text"]
+
+
+@pytest.mark.live
+def test_mixed_language_comment_keeps_the_readers_language_verbatim():
+    forum = Forum.from_seed(Moderator(MODEL), ROOT / "data" / "demo_threads.json")
+    text = ("Nosotros probamos lo mismo en producción, pero honestly the bigger win for us was turning on "
+            "mmap_size; el p99 bajó a la mitad.")
+    d, _ = forum.submit("t1", Draft("camila", text, None))
+    assert d.action is Action.POST and set(d.languages) == {"es", "en"}, d
+    assert "Nosotros" not in d.pivot_text  # the English pivot really is English
+
+    def seen(lang):
+        return next(c for c in forum.view("t1", "reader", lang)["comments"] if c["author"] == "camila")["translation"]
+
+    es, en = seen("es"), seen("en")
+    assert es.startswith("Nosotros probamos lo mismo en producción") and "honestly" not in es
+    assert "honestly the bigger win for us was turning on mmap_size" in en and "Nosotros" not in en

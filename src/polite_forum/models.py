@@ -32,8 +32,10 @@ class Comment:
     author: str
     text: str
     parent_id: str | None  # None means a top-level reply to the post
-    language: str = "en"
-    pivot: str = ""  # English, deobfuscated: what moderation compares against
+    # Every language the comment uses, main one first. The original text is what is stored and
+    # shown; readers' translations are made from it directly, never via the English pivot.
+    languages: list[str] = field(default_factory=lambda: ["en"])
+    pivot: str = ""  # English, deobfuscated: used only inside moderation, never shown
     heaven: bool = False  # visible only to its author
     links: dict[str, str] = field(default_factory=dict)  # url -> snapshot id readers are sent to
     cosigners: list[str] = field(default_factory=list)
@@ -47,7 +49,7 @@ class Post:
     title: str
     text: str
     reactions: dict[str, set[str]] = field(default_factory=dict)  # emoji -> who reacted (one each per person)
-    language: str = "en"
+    languages: list[str] = field(default_factory=lambda: ["en"])
 
 
 @dataclass
@@ -85,7 +87,7 @@ class Decision:
     action: Action
     stage: str  # "lexical" or "llm"
     reason: str
-    language: str = "en"  # language the author wrote in
+    languages: list[str] = field(default_factory=lambda: ["en"])  # every language the author wrote in
     pivot_text: str = ""  # deobfuscated English text that moderation actually judged
     evasion: Evasion = Evasion.NONE
     severity: Severity = Severity.MILD

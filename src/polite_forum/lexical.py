@@ -126,12 +126,25 @@ def normalize(text: str) -> str:
     return " ".join(words(text))
 
 
+# Function words common in other Latin-script languages and rare in English. Two or more of them
+# means the comment is at least partly not English (it may be mixed), so it gets an English pivot.
+FOREIGN_FUNCTION_WORDS = set(
+    "el los las del que y por para con una es lo se pero muy también "  # es
+    "le les des du et est pas une dans avec qui sont cette mais aussi "  # fr
+    "der die das und ist nicht ein eine mit für auf auch sehr "  # de
+    "os um uma não com para é também muito "  # pt
+    "il della che sono gli anche molto".split()  # it
+)
+
+
 def looks_english(text: str) -> bool:
-    """Cheap guess. False negatives cost one translation call; false positives are caught
-    because the classifier sees the original text and reports the language itself."""
+    """Cheap guess at 'entirely English'. False negatives cost one translation call; false positives
+    are caught because the classifier sees the original text and reports the languages itself."""
     if any(ord(c) > 0x24F and LETTER.match(c) for c in text):
         return False
     ws = words(text)
+    if sum(w in FOREIGN_FUNCTION_WORDS for w in ws) >= 2:
+        return False
     if len(ws) <= 3:
         return True
     return sum(w in ENGLISH_STOPWORDS for w in ws) / len(ws) >= 0.2

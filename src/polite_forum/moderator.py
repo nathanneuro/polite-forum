@@ -44,28 +44,32 @@ class Moderator:
         if found is not None:
             emoji = lexical.reaction_for(found)
             return lex(Category.CONTENTLESS, f"emoji only: {''.join(found)}", target_id=draft.parent_id,
-                       emoji=emoji, language="und", pivot_text=deob.text)
+                       emoji=emoji, languages=[], pivot_text=deob.text)
 
-        language, pivot = "en", deob.text
+        languages, pivot = ["en"], deob.text
         if not lexical.looks_english(deob.text):
             out, u = self.llm.json(prompts.TO_ENGLISH_SYSTEM, deob.text, prompts.TO_ENGLISH_SCHEMA, "to_english")
             usage += u
-            language, pivot = out["language"], out["english"]
+            languages, pivot = out["languages"], out["english"]
+            if pivot.strip() == deob.text.strip() and languages != ["en"]:
+                # Small models sometimes copy mixed-language text unchanged; the explicit translator doesn't.
+                pivot, u = self.translate(deob.text, "en", languages)
+                usage += u
 
         norm = lexical.normalize(pivot)
         if not deob.notes:
             if norm in lexical.STOCK_PHRASES:
                 return lex(Category.CONTENTLESS, f"stock phrase '{norm}'", target_id=draft.parent_id,
-                           emoji=lexical.STOCK_PHRASES[norm], language=language, pivot_text=pivot)
+                           emoji=lexical.STOCK_PHRASES[norm], languages=languages, pivot_text=pivot)
             if norm in lexical.NOISE_PHRASES:
-                return lex(Category.CONTENTLESS, f"noise phrase '{norm}'", language=language, pivot_text=pivot)
+                return lex(Category.CONTENTLESS, f"noise phrase '{norm}'", languages=languages, pivot_text=pivot)
 
         spam_hits = lexical.spam_signals(pivot)
         if self.settings.check_links:
             # Every link gets checked, so a link by itself is no evidence of anything.
             spam_hits = [h for h in spam_hits if not h.startswith("link: ")]
         if len(spam_hits) >= self.settings.lexical_spam_min_hits:
-            return lex(Category.SPAM, "spam patterns: " + "; ".join(spam_hits), language=language, pivot_text=pivot,
+            return lex(Category.SPAM, "spam patterns: " + "; ".join(spam_hits), languages=languages, pivot_text=pivot,
                        evasion=Evasion.CLEAR if deob.watch_hits else Evasion.NONE)
 
         # Links are checked before the comment is judged: a bad link settles the matter without a
@@ -82,7 +86,7 @@ class Moderator:
 
         def link_stop(category: Category, bad: list, rewrite: str | None = None) -> Decision:
             return done(Decision(category, action_for(category, None, Evasion.NONE, Severity.MILD), "link check",
-                                 "; ".join(v.evidence() for v in bad), language=language, pivot_text=pivot,
+                                 "; ".join(v.evidence() for v in bad), languages=languages, pivot_text=pivot,
                                  rewrite=rewrite, link_notes=notes))
 
         if ads := [v for v in verdicts if v.kind == "advertising"]:
@@ -97,7 +101,7 @@ class Moderator:
         copy_of = lexical.near_copy(pivot, visible)
         if copy_of and not deob.notes:
             return lex(Category.DUPLICATE, f"near-verbatim copy of {copy_of}", target_id=copy_of,
-                       language=language, pivot_text=pivot, links={v.url: v.snapshot_id for v in verdicts},
+                       languages=languages, pivot_text=pivot, links={v.url: v.snapshot_id for v in verdicts},
                        link_notes=notes)
 
         candidates = [thread.comments[cid] for cid in lexical.similar(pivot, visible)]
@@ -115,8 +119,8 @@ class Moderator:
         evasion = Evasion(out["evasion"]) if category in (Category.RUDE, Category.SPAM) else Evasion.NONE
         severity = Severity(out["severity"])
         reason = out["reason"]
-        if language == "en":
-            language = out["language"]
+        if languages == ["en"]:
+            languages = out["languages"] or ["en"]
         emoji = None if out["emoji"] == "none" else out["emoji"]
         target = None
         if category is Category.DUPLICATE:
@@ -153,7 +157,7 @@ class Moderator:
                     break
                 why = f"{reason}\nA previous suggestion, {rw['rewrite']!r}, was still unkind: {check['reason']}"
 
-        return done(Decision(category, action, "llm", reason, language=language, pivot_text=pivot,
+        return done(Decision(category, action, "llm", reason, languages=languages, pivot_text=pivot,
                              evasion=evasion, severity=severity, target_id=target, emoji=emoji, rewrite=rewrite,
                              links={v.url: v.snapshot_id for v in verdicts}, link_notes=notes))
 
@@ -204,8 +208,10 @@ class Moderator:
         with ThreadPoolExecutor(max_workers=4) as pool:
             return dict(zip(due, pool.map(lambda u: self.link_cache.refresh(u, judge, now), due)))
 
-    def translate(self, text: str, target_language: str) -> tuple[str, Usage]:
-        out, u = self.llm.json(prompts.TRANSLATE_SYSTEM, f"Target language: {target_language}\n\n<text>{text}</text>",
+    def translate(self, text: str, target_language: str, source_languages: list[str] = ()) -> tuple[str, Usage]:
+        name = lambda code: prompts.LANGUAGE_NAMES.get(code, code)
+        out, u = self.llm.json(prompts.TRANSLATE_SYSTEM,
+                               prompts.translate_user(text, name(target_language), [name(c) for c in source_languages]),
                                prompts.TRANSLATE_SCHEMA, "translation")
         return out["translation"], u
 

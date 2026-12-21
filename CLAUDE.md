@@ -23,7 +23,9 @@ README.md first; it states the rules and the results.
   not spam, repair broken links when possible (typo, Internet Archive, same-site search) else ask the author
   to fix; recheck saved copies ~every 4 months, replace only if the information improved.
 - Second opinions: any visible decision can be appealed once to a different model; appeals only help.
-- Translate everything into the reader's language.
+- Translate everything into the reader's language, always from the stored original (one step, never via
+  the English pivot). Keep the original phrasing and every language of a mixed comment; parts already in
+  the reader's language stay verbatim.
 - Emotion is legitimate, attacks are not: rewrites keep the author's strength of feeling as their own feeling;
   pure emotion with no information becomes an emoji (😡, 😢...). Rude authors may react with an emoji instead.
 - One reaction of each emoji type per person; repeating a feeling doesn't raise the count.
