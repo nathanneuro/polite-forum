@@ -102,16 +102,21 @@ disagreement, agreement plus new data, profanity, sarcasm, pure emotion, a point
 Spanish, German, Japanese, Hindi and slang, bots paraphrasing the post, prompt injection, every
 disguise above, and links: relevant docs, a relevant PDF, a casino page posing as a benchmark, an
 off-topic page, a dead page, a typo'd domain. Linked pages are served from `data/link_fixtures/` so
-runs are repeatable. With `nvidia/nemotron-3.5-super-vl` (free tier on OpenRouter), the final run
-(`outputs/run_20261221_140148_eval/report.md`) scored:
+runs are repeatable. With `nvidia/nemotron-3.5-super-vl` (free tier on OpenRouter), the latest run
+(`outputs/run_20261221_140753_eval/report.md`) scored:
 
-- 85/86 correct; **0 of 30 legitimate comments wrongly stopped; 0 of 24 rude or spam comments let through**
-- 14/15 repeats merged into the right comment, including **6/6 of the multilingual cluster** into one root
+- 83/86 correct; **1 of 30 legitimate comments wrongly stopped; 0 of 24 rude or spam comments let through**
+- 13/15 repeats merged into the right comment (multilingual cluster: 5/6)
 - 7/7 comments with links handled correctly (the typo'd link was repaired and posted); 3 comments
   were settled by the link check alone, without judging the comment
-- 6/7 disguised comments flagged as evasion, 0 false flags. The miss, a coded "certain zip code 😉"
-  insinuation, was still held back as rude; it was flagged in the previous run, so this one varies
-- **about $0.26 per 1,000 comments** at the model's paid price; median 3.9 s on the free tier
+- 7/7 disguised comments flagged as evasion, 0 false flags
+- **about $0.26 per 1,000 comments** at the model's paid price; median 3.2 s on the free tier
+
+Results move a little between identical runs. The previous run, one prompt change earlier, scored
+85/86 with nothing wrongly stopped. This run's wrongful stop turned "I am SO angry about this. Nobody
+on 4th St was consulted before the vote…" into a 😡 reaction, though it carries information; the
+two missed repeats were judged "a new angle". Run the eval a few times before trusting a difference
+of one or two comments.
 
 **Weak spot: the rewrites.** Classification is reliable; the suggested polite versions from this
 small model are uneven. Good: "people who use Postgres for a dashboard are m0r0ns" → "Using Postgres
