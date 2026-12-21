@@ -5,7 +5,9 @@ README.md first; it states the rules and the results.
 
 ## Layout
 - `src/polite_forum/lexical.py`: deobfuscation, stock phrases, spam regexes, similarity retrieval. No network.
-- `src/polite_forum/prompts.py`: every prompt and JSON schema. The rubric adapts Scott Alexander's SSC/ACX
+- `src/polite_forum/prompt_text.py`: every prompt string in English, French and Chinese (same keys; machine
+  values like category codes stay English). `prompts.py` builds prompts from it, plus the JSON schemas.
+- `src/polite_forum/prompts.py`: prompt builders and JSON schemas. The rubric adapts Scott Alexander's SSC/ACX
   definitions of kind/necessary; Nathan said to take his definitions as inspiration but NOT his consequences.
 - `src/polite_forum/links.py`: link fetching (SSRF-guarded), saved copies, repair, scheduled refresh.
 - `src/polite_forum/moderator.py`: the pipeline. `forum.py`: state, notices, heaven-bans, strikes, translation.
@@ -29,6 +31,9 @@ README.md first; it states the rules and the results.
   are made at posting time and stored on the comment; others on first read, then stored.
 - `primary_language` is the first mod setting: settings page language, moderation pivot language,
   always pre-translated, readers' default. Languages are listed by their own names (autonyms).
+- Prompts are in French or Chinese when the primary language is (model makers mostly train en/zh/fr first);
+  otherwise English. `prompt_language` setting: "auto" applies that rule; mods can override to suit the model.
+  A new prompt string must be added to all three languages (an assert checks key parity).
 - Live-model testing: spot-check affected eval items; one full eval per batch of changes (the free quota
   of 1,000 requests/day was burned once by repeated full evals).
 - FastAPI's JSON encoder drops dict keys starting with "_sa"; don't use underscore-prefixed keys in responses.

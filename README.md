@@ -73,6 +73,14 @@ string rules ("lol", "+1", spam phrases) are English lists; they are checked aga
 text as well, so English chatter is caught for free anywhere, and other languages' chatter goes to
 the model.
 
+**Prompt language.** Most model makers train first in English, Chinese or French, so when the
+primary language is French or Chinese the model is instructed in it too (`prompt_text.py` holds every
+prompt string in all three); any other primary language gets English prompts. A moderator can override
+this to match their model, e.g. Chinese prompts for a Qwen model on a Spanish forum. Only the wording
+changes: category codes and JSON keys stay English, so the pipeline reads every answer the same way.
+The French and Chinese prompts were written by Claude, are not yet reviewed by native speakers, and
+have not yet been run through the eval.
+
 **Settings.** Every threshold (spam verdicts before a heaven-ban, strikes before a flag, the
 forgiveness streak, the refresh interval…) is a moderator setting, editable in the demo's side panel. Ordinary self-censorship like `f*ck`
 is not evasion.
@@ -104,7 +112,7 @@ comment ─► deobfuscate ─► emoji only? ───────────�
 The string stage does two jobs: it settles easy cases for free, and it picks the handful of
 existing comments worth comparing against, so the LLM prompt stays the same size however long the
 thread gets. Code: `src/polite_forum/lexical.py` (string rules), `moderator.py` (pipeline),
-`prompts.py` (all prompts), `links.py` (fetching, saved copies, repair, refresh), `forum.py`
+`prompts.py` (prompt builders and schemas), `prompt_text.py` (prompt wording in en/fr/zh), `links.py` (fetching, saved copies, repair, refresh), `forum.py`
 (applies decisions, notices, heaven-bans, second opinions, translation).
 
 ## Results

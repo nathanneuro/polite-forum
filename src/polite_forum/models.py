@@ -111,6 +111,10 @@ class Settings:
     # The forum's main language: the settings page is shown in it, moderation compares comments in it,
     # every post and comment is pre-translated into it, and readers see it unless they pick another.
     primary_language: str = "en"
+    # The language the model is prompted in. Model makers mostly train for English, Chinese or French
+    # first, so "auto" uses the primary language if it is one of those, else English. Set it to match
+    # your model if it was trained mainly in one of them.
+    prompt_language: str = "auto"
     heaven_ban_after_spam: int = 2  # spam verdicts before every later comment is hidden too
     flag_at_strikes: float = 1.0  # evasion strikes before an account is flagged (mods see it, users don't)
     suspected_evasion_strike: float = 0.5  # a CLEAR evasion is 1 strike
@@ -159,6 +163,8 @@ def action_for(category: Category, emoji: str | None, evasion: Evasion, severity
 # What each setting means, in English; the settings page shows these in the primary language.
 SETTING_LABELS = {
     "primary_language": "Primary language of the forum",
+    "prompt_language": "Language the moderation model is instructed in",
+    "ui_auto": "automatic",
     "heaven_ban_after_spam": "Spam verdicts before an account is silently hidden (heaven-banned)",
     "flag_at_strikes": "Filter-evasion strikes before an account is flagged for closer review",
     "suspected_evasion_strike": "Strikes for a suspected (not certain) evasion attempt",

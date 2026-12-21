@@ -19,6 +19,8 @@ from polite_forum.forum import Forum
 from polite_forum.links import HttpFetcher, LinkCache, LinkFixer
 from polite_forum.moderator import Moderator
 from polite_forum.models import SETTING_LABELS
+from polite_forum import prompts
+from polite_forum.prompt_text import PROMPT_LANGUAGES
 from polite_forum.prompts import LANGUAGE_AUTONYMS
 from polite_forum.models import Draft
 
@@ -125,7 +127,8 @@ def refresh_links():
 def get_settings():
     s = forum.settings
     return {"values": asdict(s), "labels": forum.ui_text(SETTING_LABELS, s.primary_language),
-            "languages": LANGUAGE_AUTONYMS}
+            "languages": LANGUAGE_AUTONYMS, "prompt_languages": list(PROMPT_LANGUAGES),
+            "prompt_language_now": prompts.prompt_language(s.prompt_language, s.primary_language)}
 
 
 @app.post("/api/settings")
@@ -133,6 +136,8 @@ def set_settings(body: dict):
     before = list(forum.settings.pretranslate_languages)
     if body.get("primary_language", forum.settings.primary_language) != forum.settings.primary_language:
         forum.set_primary_language(body.pop("primary_language"))
+    if "prompt_language" in body:
+        prompts.prompt_language(body["prompt_language"], forum.settings.primary_language)  # rejects unknown ones
     for k, v in body.items():
         assert hasattr(forum.settings, k), f"unknown setting {k}"
         current = getattr(forum.settings, k)

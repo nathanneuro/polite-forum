@@ -161,12 +161,15 @@ async function sendEdit() { const id = $('text').dataset.returned; await send(`/
 
 let primaryLanguage = null;
 async function loadSettings() {
-  const {values: s, labels: L, languages} = await (await fetch('/api/settings')).json();
+  const {values: s, labels: L, languages, prompt_languages, prompt_language_now} = await (await fetch('/api/settings')).json();
+  const option = (c, n, v) => `<option value="${c}" ${c === v ? 'selected' : ''}>${esc(n)}</option>`;
   $('settings-title').textContent = L.ui_title;
   const label = (k, input) => `<label style="display:block;margin:.25rem 0">${esc(L[k])} ${input}</label>`;
   $('settings').innerHTML = Object.entries(s).map(([k, v]) =>
       k === 'primary_language'
-    ? label(k, `<select name="${k}">${Object.entries(languages).map(([c, n]) => `<option value="${c}" ${c === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`)
+    ? label(k, `<select name="${k}">${Object.entries(languages).map(([c, n]) => option(c, n, v)).join('')}</select>`)
+    : k === 'prompt_language'
+    ? label(k, `<select name="${k}">${option('auto', `${L.ui_auto} (${languages[prompt_language_now]})`, v)}${prompt_languages.map(c => option(c, languages[c], v)).join('')}</select>`)
     : typeof v === 'boolean' ? label(k, `<input type="checkbox" name="${k}" ${v ? 'checked' : ''}>`)
     : Array.isArray(v) ? label(k, `<input name="${k}" data-list="1" value="${v.join(', ')}" size="10" placeholder="fr, es">`)
     : label(k, `<input name="${k}" value="${v}" size="6">`)).join('')

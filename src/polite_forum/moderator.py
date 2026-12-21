@@ -24,6 +24,11 @@ class Moderator:
         # Users flagged for filter evasion are judged by a stronger model, told to look harder.
         self.escalation = LLM(escalation_model) if escalation_model else self.llm
 
+    @property
+    def pl(self) -> str:
+        """The language the prompts are written in."""
+        return prompts.prompt_language(self.settings.prompt_language, self.settings.primary_language)
+
     def moderate(self, thread: Thread, draft: Draft, record: UserRecord) -> Decision:
         t0 = time.time()
         usage = Usage()
@@ -50,8 +55,7 @@ class Moderator:
         primary = self.settings.primary_language
         languages, pivot, translated = [primary], deob.text, False
         if not lexical.written_in(deob.text, primary):
-            name = prompts.LANGUAGE_NAMES.get(primary, primary)
-            out, u = self.llm.json(prompts.to_pivot_system(name), deob.text, prompts.TO_PIVOT_SCHEMA, "to_pivot")
+            out, u = self.llm.json(prompts.to_pivot_system(primary, self.pl), deob.text, prompts.TO_PIVOT_SCHEMA, "to_pivot")
             usage += u
             languages, pivot = out["languages"] or [primary], out["translation"]
             if pivot.strip() == deob.text.strip() and languages != [primary]:
@@ -114,8 +118,8 @@ class Moderator:
         flagged = record.flagged(self.settings)
         llm = self.escalation if flagged else self.llm
         out, u = llm.json(
-            prompts.CLASSIFY_SYSTEM,
-            prompts.classify_user(thread, draft, pivot, candidates, deob.notes, spam_hits, record, flagged, notes),
+            prompts.classify_system(self.pl),
+            prompts.classify_user(thread, draft, pivot, candidates, deob.notes, spam_hits, record, flagged, notes, self.pl),
             prompts.classify_schema([c.id for c in candidates]),
             "verdict",
         )
@@ -146,22 +150,22 @@ class Moderator:
             # The suggestion is itself checked by the classifier; one retry with feedback, else no suggestion.
             why = reason
             for _ in range(2):
-                rw, u = self.llm.json(prompts.REWRITE_SYSTEM, prompts.rewrite_user(thread, draft, deob.text, why),
+                rw, u = self.llm.json(prompts.rewrite_system(self.pl), prompts.rewrite_user(thread, draft, deob.text, why, self.pl),
                                       prompts.REWRITE_SCHEMA, "rewrite")
                 usage += u
                 emoji = None if rw["emoji"] == "none" else rw["emoji"]
                 if not (rw["substance_remains"] and rw["rewrite"].strip()):
                     break
                 check, u = self.llm.json(
-                    prompts.CLASSIFY_SYSTEM,
+                    prompts.classify_system(self.pl),
                     prompts.classify_user(thread, Draft(draft.author, rw["rewrite"], draft.parent_id), rw["rewrite"],
-                                          [], [], [], UserRecord(), False),
+                                          [], [], [], UserRecord(), False, pl=self.pl),
                     prompts.classify_schema([]), "verdict")
                 usage += u
                 if check["category"] != Category.RUDE:
                     rewrite = rw["rewrite"]
                     break
-                why = f"{reason}\nA previous suggestion, {rw['rewrite']!r}, was still unkind: {check['reason']}"
+                why = reason + "\n" + prompts.TEXT[self.pl]["still_unkind"].format(rewrite=repr(rw["rewrite"]), why=check["reason"])
 
         return done(Decision(category, action, "llm", reason, languages=languages, pivot_text=pivot, pivot_is_translation=translated,
                              evasion=evasion, severity=severity, target_id=target, emoji=emoji, rewrite=rewrite,
@@ -169,8 +173,8 @@ class Moderator:
 
     def _judge_link(self, thread: Thread, draft: Draft, url: str, snap: links.Snapshot) -> tuple[dict, Usage]:
         return self.llm.json(
-            prompts.LINK_SYSTEM,
-            prompts.link_user(thread, draft, url, snap.final_url, snap.title, snap.text[: links.EXCERPT_CHARS]),
+            prompts.link_system(self.pl),
+            prompts.link_user(thread, draft, url, snap.final_url, snap.title, snap.text[: links.EXCERPT_CHARS], self.pl),
             prompts.LINK_SCHEMA, "link")
 
     def check_link(self, thread: Thread, draft: Draft, url: str) -> tuple[links.LinkVerdict, Usage]:
@@ -207,7 +211,7 @@ class Moderator:
 
         def judge(old, title, text):
             n = links.EXCERPT_CHARS
-            out, _ = self.llm.json(prompts.REFRESH_SYSTEM, prompts.refresh_user(old.title, old.text[:n], old.fetched_at, title, text[:n]),
+            out, _ = self.llm.json(prompts.refresh_system(self.pl), prompts.refresh_user(old.title, old.text[:n], old.fetched_at, title, text[:n]),
                                    prompts.REFRESH_SCHEMA, "refresh")
             return out["outcome"], out["reason"]
 
@@ -215,9 +219,8 @@ class Moderator:
             return dict(zip(due, pool.map(lambda u: self.link_cache.refresh(u, judge, now), due)))
 
     def translate(self, text: str, target_language: str, source_languages: list[str] = ()) -> tuple[str, Usage]:
-        name = lambda code: prompts.LANGUAGE_NAMES.get(code, code)
-        out, u = self.llm.json(prompts.TRANSLATE_SYSTEM,
-                               prompts.translate_user(text, name(target_language), [name(c) for c in source_languages]),
+        out, u = self.llm.json(prompts.translate_system(self.pl),
+                               prompts.translate_user(text, target_language, list(source_languages), self.pl),
                                prompts.TRANSLATE_SCHEMA, "translation")
         return out["translation"], u
 
