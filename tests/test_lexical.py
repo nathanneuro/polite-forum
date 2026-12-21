@@ -32,9 +32,16 @@ def test_reactions():
 
 
 def test_language_guess():
-    assert lexical.looks_english("I think the data says otherwise")
-    assert not lexical.looks_english("Estoy de acuerdo con el autor, pero los datos no lo muestran")
-    assert not lexical.looks_english("配達トラックはどこに停まるの？")
+    assert lexical.written_in("I think the data says otherwise", "en")
+    assert not lexical.written_in("Estoy de acuerdo con el autor, pero los datos no lo muestran", "en")
+    assert lexical.written_in("Estoy de acuerdo con el autor, pero los datos no lo muestran", "es")
+    assert lexical.written_in("Je pense que le problème est dans la configuration du serveur", "fr")
+    assert not lexical.written_in("I think the problem is the server configuration", "fr")
+    assert not lexical.written_in("配達トラックはどこに停まるの？", "en")
+    assert lexical.written_in("配達トラックはどこに停まるの？", "ja") and not lexical.written_in("配達トラックはどこに停まるの？", "zh")
+    assert lexical.written_in("这个决定太蠢了", "zh")
+    mixed = "Nosotros probamos lo mismo en producción, pero honestly the bigger win was mmap_size; el p99 bajó."
+    assert not lexical.written_in(mixed, "en") and not lexical.written_in(mixed, "es")
 
 
 def test_spam_signals_and_similarity():

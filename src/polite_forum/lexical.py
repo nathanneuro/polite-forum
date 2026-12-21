@@ -126,28 +126,52 @@ def normalize(text: str) -> str:
     return " ".join(words(text))
 
 
-# Function words common in other Latin-script languages and rare in English. Two or more of them
-# means the comment is at least partly not English (it may be mixed), so it gets an English pivot.
-FOREIGN_FUNCTION_WORDS = set(
-    "el los las del que y por para con una es lo se pero muy también "  # es
-    "le les des du et est pas une dans avec qui sont cette mais aussi "  # fr
-    "der die das und ist nicht ein eine mit für auf auch sehr "  # de
-    "os um uma não com para é também muito "  # pt
-    "il della che sono gli anche molto".split()  # it
-)
+# Common function words per Latin-script language. A comment is guessed to be written entirely in a
+# language if enough of its words are that language's function words and hardly any belong to another.
+FUNCTION_WORDS = {
+    "en": ENGLISH_STOPWORDS,
+    "es": set("el la los las de del que y en por para con una un es lo se pero muy también no como más".split()),
+    "fr": set("le la les des du de et est pas une un dans avec qui sont cette mais aussi que pour ne je".split()),
+    "de": set("der die das und ist nicht ein eine mit für auf auch sehr ich zu den es sich".split()),
+    "pt": set("o a os as um uma não com para é também muito que de do da em".split()),
+    "it": set("il la di che non sono gli anche molto per una un è con".split()),
+}
+# Scripts that identify a language on their own: any letter in one of these ranges.
+SCRIPT_RANGES = {
+    "ja": [(0x3040, 0x30FF)],  # kana
+    "ko": [(0xAC00, 0xD7AF)],
+    "zh": [(0x4E00, 0x9FFF)],  # Han (also used in Japanese; kana decides)
+    "ru": [(0x0400, 0x04FF)],
+    "ar": [(0x0600, 0x06FF)],
+    "hi": [(0x0900, 0x097F)],
+}
 
 
-def looks_english(text: str) -> bool:
-    """Cheap guess at 'entirely English'. False negatives cost one translation call; false positives
-    are caught because the classifier sees the original text and reports the languages itself."""
-    if any(ord(c) > 0x24F and LETTER.match(c) for c in text):
+def _in_ranges(c: str, ranges) -> bool:
+    return any(lo <= ord(c) <= hi for lo, hi in ranges)
+
+
+def written_in(text: str, lang: str) -> bool:
+    """Cheap guess at 'entirely in lang'. A wrong 'no' costs one translation call; a wrong 'yes' is
+    caught later because the classifier sees the original text and reports its languages itself."""
+    letters = [c for c in text if LETTER.match(c)]
+    non_latin = [c for c in letters if ord(c) > 0x24F]
+    if lang in SCRIPT_RANGES:
+        if not non_latin or any(c.isascii() for c in letters if c.isalpha()) and len(words(text)) > 3:
+            return False
+        if lang == "zh" and any(_in_ranges(c, SCRIPT_RANGES["ja"]) for c in non_latin):
+            return False
+        return all(_in_ranges(c, SCRIPT_RANGES[lang]) or (lang == "ja" and _in_ranges(c, SCRIPT_RANGES["zh"]))
+                   for c in non_latin)
+    if lang not in FUNCTION_WORDS or non_latin:
         return False
     ws = words(text)
-    if sum(w in FOREIGN_FUNCTION_WORDS for w in ws) >= 2:
+    others = set().union(*(fw for l, fw in FUNCTION_WORDS.items() if l != lang)) - FUNCTION_WORDS[lang]
+    if sum(w in others for w in ws) >= 2:
         return False
     if len(ws) <= 3:
-        return True
-    return sum(w in ENGLISH_STOPWORDS for w in ws) / len(ws) >= 0.2
+        return lang == "en"  # too short to tell; short English chatter is the common case
+    return sum(w in FUNCTION_WORDS[lang] for w in ws) / len(ws) >= 0.2
 
 
 # ---------------------------------------------------------------- reactions

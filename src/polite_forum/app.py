@@ -18,6 +18,8 @@ from html import escape
 from polite_forum.forum import Forum
 from polite_forum.links import HttpFetcher, LinkCache, LinkFixer
 from polite_forum.moderator import Moderator
+from polite_forum.models import SETTING_LABELS
+from polite_forum.prompts import LANGUAGE_AUTONYMS
 from polite_forum.models import Draft
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -121,12 +123,16 @@ def refresh_links():
 
 @app.get("/api/settings")
 def get_settings():
-    return asdict(forum.settings)
+    s = forum.settings
+    return {"values": asdict(s), "labels": forum.ui_text(SETTING_LABELS, s.primary_language),
+            "languages": LANGUAGE_AUTONYMS}
 
 
 @app.post("/api/settings")
 def set_settings(body: dict):
     before = list(forum.settings.pretranslate_languages)
+    if body.get("primary_language", forum.settings.primary_language) != forum.settings.primary_language:
+        forum.set_primary_language(body.pop("primary_language"))
     for k, v in body.items():
         assert hasattr(forum.settings, k), f"unknown setting {k}"
         current = getattr(forum.settings, k)
@@ -135,7 +141,7 @@ def set_settings(body: dict):
         setattr(forum.settings, k, type(current)(v))
     if forum.settings.pretranslate_languages != before:
         forum.pretranslate_all()  # backfill existing posts and comments
-    return asdict(forum.settings)
+    return get_settings()
 
 
 @app.get("/api/log")

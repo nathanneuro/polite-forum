@@ -41,10 +41,7 @@
   <b>polite forum</b>
   <label>thread <select id="thread"></select></label>
   <label>you are @<input id="handle" value="reader" size="10"></label>
-  <label>read in <select id="lang">
-    <option value="en">English</option><option value="es">Español</option><option value="fr">Français</option>
-    <option value="de">Deutsch</option><option value="ja">日本語</option><option value="zh">中文</option>
-  </select></label>
+  <label>read in <select id="lang"></select></label>
 </header>
 <main>
   <section>
@@ -57,7 +54,7 @@
     <div id="notices"></div>
   </section>
   <aside>
-    <h2>Moderator settings</h2>
+    <h2 id="settings-title">Moderator settings</h2>
     <form id="settings" class="small" onsubmit="saveSettings(event)"></form>
     <h2>Moderator log (what the platform sees)</h2>
     <div id="users" class="small"></div>
@@ -162,15 +159,26 @@ function editOwn(id, text) { $('text').value = text; $('text').dataset.returned 
   $('replying').innerHTML = `editing your held-back comment · <button onclick="sendEdit()">Resubmit</button>`; }
 async function sendEdit() { const id = $('text').dataset.returned; await send(`/api/returned/${id}/edit`, {text: $('text').value}); }
 
+let primaryLanguage = null;
 async function loadSettings() {
-  const s = await (await fetch('/api/settings')).json();
-  $('settings').innerHTML = Object.entries(s).map(([k, v]) => typeof v === 'boolean'
-    ? `<label style="display:block"><input type="checkbox" name="${k}" ${v ? 'checked' : ''}> ${k.replaceAll('_', ' ')}</label>`
-    : Array.isArray(v)
-    ? `<label style="display:block">${k.replaceAll('_', ' ')} <input name="${k}" data-list="1" value="${v.join(', ')}" size="10"></label>`
-    : `<label style="display:block">${k.replaceAll('_', ' ')} <input name="${k}" value="${v}" size="6"></label>`).join('')
-    + '<button>Save</button> <button type="button" class="ghost" onclick="refreshLinks()">Recheck due links now</button>'
+  const {values: s, labels: L, languages} = await (await fetch('/api/settings')).json();
+  $('settings-title').textContent = L.ui_title;
+  const label = (k, input) => `<label style="display:block;margin:.25rem 0">${esc(L[k])} ${input}</label>`;
+  $('settings').innerHTML = Object.entries(s).map(([k, v]) =>
+      k === 'primary_language'
+    ? label(k, `<select name="${k}">${Object.entries(languages).map(([c, n]) => `<option value="${c}" ${c === v ? 'selected' : ''}>${n}</option>`).join('')}</select>`)
+    : typeof v === 'boolean' ? label(k, `<input type="checkbox" name="${k}" ${v ? 'checked' : ''}>`)
+    : Array.isArray(v) ? label(k, `<input name="${k}" data-list="1" value="${v.join(', ')}" size="10" placeholder="fr, es">`)
+    : label(k, `<input name="${k}" value="${v}" size="6">`)).join('')
+    + `<button>${esc(L.ui_save)}</button> <button type="button" class="ghost" onclick="refreshLinks()">${esc(L.ui_recheck)}</button>`
     + '<div id="refresh-out"></div>';
+  if (!$('lang').options.length)  // every language under its own name
+    $('lang').innerHTML = Object.entries(languages).map(([c, n]) => `<option value="${c}">${n}</option>`).join('');
+  if (primaryLanguage !== s.primary_language) {  // readers default to the forum's primary language
+    primaryLanguage = s.primary_language;
+    $('lang').value = primaryLanguage;
+    load();
+  }
 }
 async function refreshLinks() {
   const r = await (await fetch('/api/links/refresh', {method:'POST'})).json();
@@ -181,17 +189,16 @@ async function saveSettings(e) {
   e.preventDefault();
   const body = {};
   for (const el of $('settings').elements) if (el.name)
-    body[el.name] = el.type === 'checkbox' ? el.checked : el.dataset.list ? el.value : Number(el.value);
+    body[el.name] = el.type === 'checkbox' ? el.checked : (el.dataset.list || el.tagName === 'SELECT') ? el.value : Number(el.value);
   await fetch('/api/settings', {method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
   loadSettings(); loadLog();
 }
 
 (async () => {
-  loadSettings();
   const ts = await (await fetch('/api/threads')).json();
   $('thread').innerHTML = ts.map(t => `<option value="${t.id}">${esc(t.title)}</option>`).join('');
   ['thread','handle','lang'].forEach(id => $(id).addEventListener('change', load));
-  load();
+  await loadSettings();  // fills the language picker, sets it to the primary language, then loads the thread
 })();
 </script>
 </body>

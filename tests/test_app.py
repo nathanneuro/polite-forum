@@ -27,3 +27,16 @@ def test_cached_page_routes(tmp_path):
     assert "<a href=\"#\">" not in reader.text  # page markup is escaped, not rendered
     raw = client.get(f"/cache/{snap.id}/raw")
     assert raw.headers["content-security-policy"].startswith("sandbox") and b"LuckyStar" in raw.content
+
+
+def test_settings_api_returns_every_label_and_switches_primary_language():
+    from polite_forum.models import SETTING_LABELS
+
+    app_module.forum = Forum.from_seed(Scripted(), SEED)
+    client = TestClient(app_module.app)
+    r = client.get("/api/settings").json()
+    assert set(r["labels"]) == set(SETTING_LABELS) and next(iter(r["values"])) == "primary_language"
+    assert r["languages"]["ja"] == "日本語"  # languages listed under their own names
+    r = client.post("/api/settings", json={"primary_language": "fr", "pretranslate_languages": "en, es"}).json()
+    assert r["values"]["primary_language"] == "fr" and r["labels"]["ui_save"] == "[fr] Save"
+    assert {"fr", "es"} <= set(app_module.forum.threads["t1"].comments["s1"].translations)

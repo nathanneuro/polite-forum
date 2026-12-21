@@ -35,7 +35,7 @@ class Comment:
     # Every language the comment uses, main one first. The original text is what is stored and
     # shown; readers' translations are made from it directly, never via the English pivot.
     languages: list[str] = field(default_factory=lambda: ["en"])
-    pivot: str = ""  # English, deobfuscated: used only inside moderation, never shown
+    pivot: str = ""  # in the primary language, deobfuscated: used only inside moderation, never shown
     translations: dict[str, str] = field(default_factory=dict)  # language -> translation of the original text
     heaven: bool = False  # visible only to its author
     links: dict[str, str] = field(default_factory=dict)  # url -> snapshot id readers are sent to
@@ -91,8 +91,8 @@ class Decision:
     stage: str  # "lexical" or "llm"
     reason: str
     languages: list[str] = field(default_factory=lambda: ["en"])  # every language the author wrote in
-    pivot_text: str = ""  # deobfuscated English text that moderation actually judged
-    pivot_is_translation: bool = False  # pivot is an English translation of the original as written
+    pivot_text: str = ""  # deobfuscated text, in the primary language, that moderation actually judged
+    pivot_is_translation: bool = False  # pivot is a primary-language translation of the original as written
     evasion: Evasion = Evasion.NONE
     severity: Severity = Severity.MILD
     target_id: str | None = None  # comment merged into, or reacted to (None = the post)
@@ -108,6 +108,9 @@ class Decision:
 class Settings:
     """Thresholds a forum's moderators set on their settings page. These are the defaults."""
 
+    # The forum's main language: the settings page is shown in it, moderation compares comments in it,
+    # every post and comment is pre-translated into it, and readers see it unless they pick another.
+    primary_language: str = "en"
     heaven_ban_after_spam: int = 2  # spam verdicts before every later comment is hidden too
     flag_at_strikes: float = 1.0  # evasion strikes before an account is flagged (mods see it, users don't)
     suspected_evasion_strike: float = 0.5  # a CLEAR evasion is 1 strike
@@ -115,9 +118,9 @@ class Settings:
     lexical_spam_min_hits: int = 3  # spam patterns needed to skip the LLM (fewer go to it as hints)
     check_links: bool = True  # fetch, judge and cache linked pages before a comment is shown
     max_link_bytes: int = 5_000_000
-    # Languages every new comment is translated into as soon as it is posted, so no reader waits.
-    # A primarily French site would use ["fr"]. Other languages are translated on first read.
-    pretranslate_languages: list[str] = field(default_factory=lambda: ["en"])
+    # Languages, besides the primary one, that every new comment is translated into as soon as it is
+    # posted, so no reader waits. Other languages are translated on first read, then stored.
+    pretranslate_languages: list[str] = field(default_factory=list)
     refresh_links_every_days: int = 122  # recheck cached pages about every 4 months; keep a new version only if better
 
 
@@ -151,3 +154,21 @@ def action_for(category: Category, emoji: str | None, evasion: Evasion, severity
     if category in (Category.RUDE, Category.BAD_LINK):
         return Action.RETURN
     raise ValueError(category)
+
+
+# What each setting means, in English; the settings page shows these in the primary language.
+SETTING_LABELS = {
+    "primary_language": "Primary language of the forum",
+    "heaven_ban_after_spam": "Spam verdicts before an account is silently hidden (heaven-banned)",
+    "flag_at_strikes": "Filter-evasion strikes before an account is flagged for closer review",
+    "suspected_evasion_strike": "Strikes for a suspected (not certain) evasion attempt",
+    "forgive_after_clean": "Comments posted cleanly in a row that remove one strike",
+    "lexical_spam_min_hits": "Spam phrases needed to block without asking the model",
+    "check_links": "Check, and save a copy of, every linked page before showing a comment",
+    "max_link_bytes": "Largest linked page to fetch, in bytes",
+    "pretranslate_languages": "Also translate every new comment into these languages right away",
+    "refresh_links_every_days": "Days between rechecks of saved pages",
+    "ui_title": "Moderator settings",
+    "ui_save": "Save",
+    "ui_recheck": "Recheck due links now",
+}

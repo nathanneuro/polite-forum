@@ -46,25 +46,29 @@ class Moderator:
             return lex(Category.CONTENTLESS, f"emoji only: {''.join(found)}", target_id=draft.parent_id,
                        emoji=emoji, languages=[], pivot_text=deob.text)
 
-        languages, pivot, translated = ["en"], deob.text, False
-        if not lexical.looks_english(deob.text):
-            out, u = self.llm.json(prompts.TO_ENGLISH_SYSTEM, deob.text, prompts.TO_ENGLISH_SCHEMA, "to_english")
+        # Moderation works in the forum's primary language: comments already in it need no translation.
+        primary = self.settings.primary_language
+        languages, pivot, translated = [primary], deob.text, False
+        if not lexical.written_in(deob.text, primary):
+            name = prompts.LANGUAGE_NAMES.get(primary, primary)
+            out, u = self.llm.json(prompts.to_pivot_system(name), deob.text, prompts.TO_PIVOT_SCHEMA, "to_pivot")
             usage += u
-            languages, pivot = out["languages"], out["english"]
-            if pivot.strip() == deob.text.strip() and languages != ["en"]:
+            languages, pivot = out["languages"] or [primary], out["translation"]
+            if pivot.strip() == deob.text.strip() and languages != [primary]:
                 # Small models sometimes copy mixed-language text unchanged; the explicit translator doesn't.
-                pivot, u = self.translate(deob.text, "en", languages)
+                pivot, u = self.translate(deob.text, primary, languages)
                 usage += u
-            # Deobfuscation changed nothing, so the pivot is also the English translation of what was written.
-            translated = deob.text == draft.text and languages != ["en"]
+            # Deobfuscation changed nothing, so the pivot is also the translation of what was written.
+            translated = deob.text == draft.text and languages != [primary]
 
-        norm = lexical.normalize(pivot)
         if not deob.notes:
-            if norm in lexical.STOCK_PHRASES:
-                return lex(Category.CONTENTLESS, f"stock phrase '{norm}'", target_id=draft.parent_id,
-                           emoji=lexical.STOCK_PHRASES[norm], languages=languages, pivot_text=pivot)
-            if norm in lexical.NOISE_PHRASES:
-                return lex(Category.CONTENTLESS, f"noise phrase '{norm}'", languages=languages, pivot_text=pivot)
+            # The stock-phrase lists are English; check the original as well as the pivot.
+            for norm in dict.fromkeys([lexical.normalize(deob.text), lexical.normalize(pivot)]):
+                if norm in lexical.STOCK_PHRASES:
+                    return lex(Category.CONTENTLESS, f"stock phrase '{norm}'", target_id=draft.parent_id,
+                               emoji=lexical.STOCK_PHRASES[norm], languages=languages, pivot_text=pivot)
+                if norm in lexical.NOISE_PHRASES:
+                    return lex(Category.CONTENTLESS, f"noise phrase '{norm}'", languages=languages, pivot_text=pivot)
 
         spam_hits = lexical.spam_signals(pivot)
         if self.settings.check_links:
@@ -121,8 +125,8 @@ class Moderator:
         evasion = Evasion(out["evasion"]) if category in (Category.RUDE, Category.SPAM) else Evasion.NONE
         severity = Severity(out["severity"])
         reason = out["reason"]
-        if languages == ["en"]:
-            languages = out["languages"] or ["en"]
+        if languages == [primary]:
+            languages = out["languages"] or [primary]
         emoji = None if out["emoji"] == "none" else out["emoji"]
         target = None
         if category is Category.DUPLICATE:

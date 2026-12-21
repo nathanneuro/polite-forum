@@ -27,12 +27,11 @@ which doubles as a running measure of how reliable the first model is.
 **Translation.** The comment as written, in the author's own phrasing and language or languages,
 is what the forum keeps. Readers see it in their own language, translated in one step from that
 original and stored on the comment, with "show original"; a comment already entirely in the reader's language
-isn't touched. Translations into the forum's main languages (a moderator setting, `pretranslate_languages`:
-English by default, French for a mostly French site) are made the moment a comment is posted, so no
-reader waits; for English this is usually free, since moderation already made an English version
-straight from the original. Other languages are translated on first read, then stored. Mixed-language comments are common, so each comment records every
+isn't touched. Translations into the forum's primary language, plus any others in `pretranslate_languages`, are
+made the moment a comment is posted, so no reader waits; for the primary language this is usually
+free, since moderation already made a primary-language version straight from the original. Other languages are translated on first read, then stored. Mixed-language comments are common, so each comment records every
 language it uses, and when a reader's language is one of them, those parts are kept word for word
-and only the rest is translated. Separately, moderation works on an English "pivot" so that a
+and only the rest is translated. Separately, moderation works on a "pivot" in the primary language so that a
 Spanish repeat of a Japanese comment is still recognized as a repeat; the pivot is internal and
 never shown or translated onward, which avoids the rare-language → English → rare-language round trip.
 
@@ -63,6 +62,16 @@ pass the relevance check, and the author is told. Saved copies are rechecked abo
 a new version replaces the saved one only if a model judges the information improved. Pages that
 died, got worse or became ads keep the old copy. Readers get a text-only reader view, and the raw
 copy is served sandboxed, since a stranger's HTML must never run on the forum's own domain.
+
+**Primary language.** The first moderator setting. The settings page is shown in it; moderation
+compares comments in it (so on a French site the French majority needs no translation at all, and
+only other languages get a French working copy); every post and comment is pre-translated into it;
+and readers see it unless they pick another language. Languages are always listed under their own
+names (Español, 日本語, हिन्दी). Switching it rebuilds the working copies of existing comments from
+their stored translations, so repeats are still recognized across old and new comments. The free
+string rules ("lol", "+1", spam phrases) are English lists; they are checked against the original
+text as well, so English chatter is caught for free anywhere, and other languages' chatter goes to
+the model.
 
 **Settings.** Every threshold (spam verdicts before a heaven-ban, strikes before a flag, the
 forgiveness streak, the refresh interval…) is a moderator setting, editable in the demo's side panel. Ordinary self-censorship like `f*ck`

@@ -25,8 +25,13 @@ README.md first; it states the rules and the results.
 - Second opinions: any visible decision can be appealed once to a different model; appeals only help.
 - Translate everything into the reader's language, always from the stored original (one step, never via
   the English pivot). Keep the original phrasing and every language of a mixed comment; parts already in
-  the reader's language stay verbatim. Translations into `Settings.pretranslate_languages` (default en; mod
-  setting) are made at posting time and stored on the comment; others on first read, then stored.
+  the reader's language stay verbatim. Translations into the primary language (+ `pretranslate_languages`)
+  are made at posting time and stored on the comment; others on first read, then stored.
+- `primary_language` is the first mod setting: settings page language, moderation pivot language,
+  always pre-translated, readers' default. Languages are listed by their own names (autonyms).
+- Live-model testing: spot-check affected eval items; one full eval per batch of changes (the free quota
+  of 1,000 requests/day was burned once by repeated full evals).
+- FastAPI's JSON encoder drops dict keys starting with "_sa"; don't use underscore-prefixed keys in responses.
 - Emotion is legitimate, attacks are not: rewrites keep the author's strength of feeling as their own feeling;
   pure emotion with no information becomes an emoji (😡, 😢...). Rude authors may react with an emoji instead.
 - One reaction of each emoji type per person; repeating a feeling doesn't raise the count.

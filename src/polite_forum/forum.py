@@ -61,6 +61,7 @@ class Forum:
         self.moderator = moderator
         self.second = second  # a different model, for second opinions
         self.moderated: dict[str, Moderated] = {}
+        self.ui_translations: dict[str, dict[str, str]] = {}  # language -> interface string key -> text
         self.settings = moderator.settings if moderator else Settings()
         self.threads: dict[str, Thread] = {}
         self.users: dict[str, UserRecord] = defaultdict(UserRecord)
@@ -99,9 +100,9 @@ class Forum:
                     heaven=heaven, links=links or {})
         thread.comments[c.id] = c
         if not heaven:
-            if pivot_is_translation:
-                c.translations["en"] = pivot  # moderation already translated it into English: keep that
-            self._translate_into([(c.translations, c.text, c.languages)], self.settings.pretranslate_languages)
+            if pivot_is_translation:  # moderation already translated it into the primary language: keep that
+                c.translations[self.settings.primary_language] = pivot
+            self._translate_into([(c.translations, c.text, c.languages)], self._pretranslate())
         return c
 
     def submit(self, thread_id: str, draft: Draft) -> tuple[Decision, dict | None]:
@@ -224,8 +225,9 @@ class Forum:
         thread = self.threads[r.thread_id]
         self.users[r.draft.author].clean_streak += 1
         # The rewrite is stored in the author's language(s); the English pivot is for moderation only.
-        english = r.languages != ["en"]
-        pivot = self.moderator.translate(r.rewrite, "en", r.languages)[0] if english else r.rewrite
+        primary = self.settings.primary_language
+        english = r.languages != [primary]  # i.e. needs a translation into the primary language
+        pivot = self.moderator.translate(r.rewrite, primary, r.languages)[0] if english else r.rewrite
         kept = {u: sid for u, sid in r.links.items() if u in r.rewrite or u.removeprefix("https://") in r.rewrite}
         c = self._post(thread, Draft(r.draft.author, r.rewrite, r.draft.parent_id), r.languages, pivot, links=kept,
                        pivot_is_translation=english)
@@ -269,7 +271,31 @@ class Forum:
     def pretranslate_all(self) -> None:
         """Bring every post and comment up to date with the pretranslate setting (on startup or when it changes)."""
         units = [u for t in self.threads.values() for u in self._units(t, [c for c in t.comments.values() if not c.heaven])]
-        self._translate_into(units, self.settings.pretranslate_languages)
+        self._translate_into(units, self._pretranslate())
+
+    def _pretranslate(self) -> list[str]:
+        return list(dict.fromkeys([self.settings.primary_language, *self.settings.pretranslate_languages]))
+
+    def set_primary_language(self, lang: str) -> None:
+        """Switch the forum's primary language: pre-translate everything into it, and rebuild each
+        comment's moderation pivot from that translation so duplicates are still found across old
+        and new comments."""
+        self.settings.primary_language = lang
+        self.pretranslate_all()
+        for t in self.threads.values():
+            for c in t.comments.values():
+                if not c.heaven:
+                    c.pivot = c.text if set(c.languages) == {lang} else c.translations[lang]
+
+    def ui_text(self, english: dict[str, str], lang: str) -> dict[str, str]:
+        """Interface strings in lang, translated once and cached."""
+        store = self.ui_translations.setdefault(lang, {})
+        missing = [k for k in english if k not in store]
+        if lang != "en" and missing:
+            with ThreadPoolExecutor(max_workers=8) as pool:
+                for k, out in zip(missing, pool.map(lambda k: self.moderator.translate(english[k], lang, ["en"])[0], missing)):
+                    store[k] = out
+        return {k: english[k] if lang == "en" else store[k] for k in english}
 
     def _translated(self, store: dict, languages: list[str], reader_language: str) -> str | None:
         return store[reader_language] if self._needs_translation(languages, reader_language) else None

@@ -140,7 +140,7 @@ def test_new_comments_are_pretranslated_and_stored():
     assert sofia.translations == {"en": "Same thing happened to us."}  # reused moderation's translation
     assert mod.translated == []  # ...so no extra call
 
-    f.settings.pretranslate_languages = ["fr"]  # a primarily French site
+    f.settings.pretranslate_languages = ["fr"]  # also pre-translate into French
     f.pretranslate_all()  # backfill
     assert sofia.translations["fr"] == "[fr] Lo mismo nos pasó." and "fr" in f.threads["t1"].post.translations
     f.submit("t1", Draft("ollie", "Same-box Postgres closes the gap.", None))
@@ -149,3 +149,13 @@ def test_new_comments_are_pretranslated_and_stored():
     calls = len(mod.translated)
     f.view("t1", "reader", "fr")
     assert len(mod.translated) == calls  # reading costs nothing: it was all pre-made
+
+
+def test_primary_language_drives_pretranslation_and_pivots():
+    f = Forum.from_seed(Scripted(), SEED)
+    f.set_primary_language("fr")  # a primarily French site
+    s2 = f.threads["t1"].comments["s2"]
+    assert s2.translations["fr"] == "[fr] " + s2.text and s2.pivot == s2.translations["fr"]  # compared in French now
+    assert f.threads["t1"].post.title_translations["fr"].startswith("[fr]")
+    labels = f.ui_text({"ui_save": "Save"}, "fr")
+    assert labels == {"ui_save": "[fr] Save"} and f.ui_text({"ui_save": "Save"}, "fr") == labels  # cached
