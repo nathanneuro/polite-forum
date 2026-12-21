@@ -19,6 +19,9 @@ README.md first; it states the rules and the results.
 - Evasion flags are visible to the user and wear off after 10 clean comments (Claude's proposal; not yet
   explicitly confirmed by Nathan).
 - Translate everything into the reader's language.
+- Emotion is legitimate, attacks are not: rewrites keep the author's strength of feeling as their own feeling;
+  pure emotion with no information becomes an emoji (😡, 😢...). Rude authors may react with an emoji instead.
+- One reaction of each emoji type per person; repeating a feeling doesn't raise the count.
 - Test with free OpenRouter models; the point is that it's cheap.
 
 ## Conventions
