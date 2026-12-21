@@ -1,5 +1,6 @@
-"""The moderation pipeline: lexical fast paths first, then linked pages are fetched, cached and
-judged, then one small-LLM call classifies the comment; rude comments get a checked rewrite."""
+"""The moderation pipeline: free string rules first; then links are fetched, saved and judged, and a
+bad link settles the comment on the spot; only then does one small-LLM call classify the comment.
+Rude comments get a checked rewrite."""
 
 import re
 import time
@@ -67,12 +68,8 @@ class Moderator:
             return lex(Category.SPAM, "spam patterns: " + "; ".join(spam_hits), language=language, pivot_text=pivot,
                        evasion=Evasion.CLEAR if deob.watch_hits else Evasion.NONE)
 
-        visible = {cid: c.pivot for cid, c in thread.comments.items() if not c.heaven}
-        copy_of = lexical.near_copy(pivot, visible)
-        if copy_of and not deob.notes:
-            return lex(Category.DUPLICATE, f"near-verbatim copy of {copy_of}", target_id=copy_of,
-                       language=language, pivot_text=pivot)
-
+        # Links are checked before the comment is judged: a bad link settles the matter without a
+        # classifier call, and only comments whose links all passed go on to be judged.
         verdicts: list[links.LinkVerdict] = []
         urls = links.extract_urls(draft.text)
         if urls and self.settings.check_links:
@@ -81,23 +78,34 @@ class Moderator:
                 for v, u in pool.map(lambda url: self.check_link(thread, draft, url), urls):
                     verdicts.append(v)
                     usage += u
+        notes = [v.evidence() for v in verdicts]
 
-        # Dead or off-topic links are handled after classification (returned to the author); the
-        # classifier judges the words alone, so a human's dead link is never mistaken for spam.
-        hidden = [v.url for v in verdicts if v.kind in ("unreachable", "off_topic")]
-        judged_draft, judged_pivot = draft, pivot
-        if hidden:
-            judged_draft = replace(draft, text=mask_urls(draft.text, hidden))
-            judged_pivot = mask_urls(pivot, hidden)
-        evidence = [v.evidence() for v in verdicts if v.kind in ("relevant", "fixed", "advertising")]
+        def link_stop(category: Category, bad: list, rewrite: str | None = None) -> Decision:
+            return done(Decision(category, action_for(category, None, Evasion.NONE, Severity.MILD), "link check",
+                                 "; ".join(v.evidence() for v in bad), language=language, pivot_text=pivot,
+                                 rewrite=rewrite, link_notes=notes))
+
+        if ads := [v for v in verdicts if v.kind == "advertising"]:
+            return link_stop(Category.SPAM, ads)
+        if broken := [v for v in verdicts if v.kind == "unreachable"]:
+            return link_stop(Category.BAD_LINK, broken)  # the author has to fix the link
+        if off := [v for v in verdicts if v.kind == "off_topic"]:
+            # Offered back without the link; that version is judged in full if the author takes it.
+            return link_stop(Category.BAD_LINK, off, strip_urls(draft.text, [v.url for v in off]) or None)
+
+        visible = {cid: c.pivot for cid, c in thread.comments.items() if not c.heaven}
+        copy_of = lexical.near_copy(pivot, visible)
+        if copy_of and not deob.notes:
+            return lex(Category.DUPLICATE, f"near-verbatim copy of {copy_of}", target_id=copy_of,
+                       language=language, pivot_text=pivot, links={v.url: v.snapshot_id for v in verdicts},
+                       link_notes=notes)
 
         candidates = [thread.comments[cid] for cid in lexical.similar(pivot, visible)]
         flagged = record.flagged(self.settings)
         llm = self.escalation if flagged else self.llm
         out, u = llm.json(
             prompts.CLASSIFY_SYSTEM,
-            prompts.classify_user(thread, judged_draft, judged_pivot, candidates, deob.notes, spam_hits, record,
-                                  flagged, evidence),
+            prompts.classify_user(thread, draft, pivot, candidates, deob.notes, spam_hits, record, flagged, notes),
             prompts.classify_schema([c.id for c in candidates]),
             "verdict",
         )
@@ -122,18 +130,9 @@ class Moderator:
         if deob.notes and evasion is Evasion.NONE and category in (Category.RUDE, Category.SPAM):
             evasion = Evasion.SUSPECTED
 
-        bad = [v for v in verdicts if not v.ok]
         rewrite = None
-        if category is Category.OK and bad:
-            # A fine comment with a link that failed its check. Off-topic links: offer it back without
-            # them. Broken links that couldn't be repaired: the author has to fix them.
-            category = Category.BAD_LINK
-            reason = "; ".join(v.evidence() for v in bad)
-            if all(v.kind != "unreachable" for v in bad):
-                rewrite = strip_urls(draft.text, [v.url for v in bad]) or None
-
         action = action_for(category, emoji, evasion, severity)
-        if action is Action.RETURN and category is Category.RUDE:
+        if action is Action.RETURN:
             # The suggestion is itself checked by the classifier; one retry with feedback, else no suggestion.
             why = reason
             for _ in range(2):
@@ -150,14 +149,13 @@ class Moderator:
                     prompts.classify_schema([]), "verdict")
                 usage += u
                 if check["category"] != Category.RUDE:
-                    rewrite = strip_urls(rw["rewrite"], [v.url for v in bad])
+                    rewrite = rw["rewrite"]
                     break
                 why = f"{reason}\nA previous suggestion, {rw['rewrite']!r}, was still unkind: {check['reason']}"
 
         return done(Decision(category, action, "llm", reason, language=language, pivot_text=pivot,
                              evasion=evasion, severity=severity, target_id=target, emoji=emoji, rewrite=rewrite,
-                             links={v.url: v.snapshot_id for v in verdicts if v.ok},
-                             link_notes=[v.evidence() for v in verdicts]))
+                             links={v.url: v.snapshot_id for v in verdicts}, link_notes=notes))
 
     def _judge_link(self, thread: Thread, draft: Draft, url: str, snap: links.Snapshot) -> tuple[dict, Usage]:
         return self.llm.json(
@@ -218,8 +216,3 @@ def strip_urls(text: str, urls: list[str]) -> str:
     text = re.sub(r"[ \t]+", " ", text).strip()
     return re.sub(r"(\s*[:\-]|\s+(?:at|here|see|via))+\s*$", "", text, flags=re.I).strip()
 
-
-def mask_urls(text: str, urls: list[str]) -> str:
-    for url in urls:
-        text = text.replace(url, "[link]").replace(url.removeprefix("https://"), "[link]")
-    return text

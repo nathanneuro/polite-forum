@@ -13,7 +13,7 @@ CLASSIFY_SYSTEM = f"""You moderate comments on a discussion forum. For each new 
 
 Categories, checked in this order (use the first that applies):
 
-1. spam: advertising, self-promotion, scams, a link to a page found to be ADVERTISING, unrelated links, engagement bait ("like if you agree", "follow for more", "who's reading in 2026?"), or a bot-style comment that merely restates or paraphrases the post and adds nothing of its own, not even a reaction.
+1. spam: advertising, self-promotion, scams, unrelated links, engagement bait ("like if you agree", "follow for more", "who's reading in 2026?"), or a bot-style comment that merely restates or paraphrases the post and adds nothing of its own, not even a reaction.
 
 2. contentless: the whole comment conveys nothing beyond a reaction that a single emoji could express ("great post!", "lol", "this", "so true", "wow", "thanks for sharing", "I agree with you"). Pure emotion with no information is contentless too ("UGH. Unbelievable.", "this makes me so angry", "I'm heartbroken"): the emoji carries the feeling. Pick the emoji from {REACTION_PALETTE} that best expresses it, or "none" if it is not even a reaction ("first!", "bump"). A comment with ANY substance is not contentless: a question, a claim, a reason, an example, a correction, a piece of information, even a short one ("Source?", "Did you enable WAL mode?").
 
@@ -25,7 +25,7 @@ Categories, checked in this order (use the first that applies):
    - NOT rude: disagreement, even strong; blunt criticism of an argument or claim ("this analysis is wrong because..."); saying a fact is false; profanity not aimed at anyone ("holy shit that's fast"); emotion; on-topic discussion of politics when the post is about politics.
    severity: "severe" for threats, slurs, harassment, or content that is nothing but an attack; otherwise "mild".
 
-Links are fetched and checked before you see the comment. A link, even a bare one with a few words around it, is not spam in itself: a link checked as RELEVANT is a real contribution, one checked as ADVERTISING is spam. "[link]" marks a link the forum is handling separately: judge the comment by its words, as if the link were fine.
+Links have already been fetched and checked, and every link in comments you see passed: it leads to a page relevant to the discussion. A link, even a bare one with a few words around it, is a real contribution, not spam.
 
 5. ok: everything else. When torn between ok and another category, choose ok: wrongly blocking a real comment is worse than letting a borderline one through.
 

@@ -118,10 +118,11 @@ function notice(n) {
   if (n.kind === 'returned' && !n.pending) extra = ' <i>(resolved)</i>';
   if (n.kind === 'returned' && n.pending) {
     extra = `<div>You wrote:</div><blockquote>${esc(n.original)}</blockquote>` +
-      (n.rewrite ? `<div>Suggested:</div><blockquote>${esc(n.rewrite)}</blockquote>
+      (n.rewrite && n.category === 'bad_link' ? `<button onclick="accept('${n.returned_id}')">Remove the link and resubmit</button> ` : '') +
+      (n.rewrite && n.category !== 'bad_link' ? `<div>Suggested:</div><blockquote>${esc(n.rewrite)}</blockquote>
         <button onclick="accept('${n.returned_id}')">Post suggested version</button> ` : '') +
       (n.emoji ? `<button class="ghost" onclick="reactInstead('${n.returned_id}')">React with ${n.emoji} instead</button> ` : '') +
-      `<button class="ghost" onclick="editOwn('${n.returned_id}', ${esc(JSON.stringify(n.rewrite || n.original))})">Edit my own</button>
+      `<button class="ghost" onclick="editOwn('${n.returned_id}', ${esc(JSON.stringify(n.category === 'bad_link' ? n.original : (n.rewrite || n.original)))})">${n.category === 'bad_link' ? 'Fix the link' : 'Edit my own'}</button>
        <button class="ghost" onclick="drop('${n.returned_id}')">Drop it</button>`;
   }
   if (n.appealable) extra += ` <button class="ghost" onclick="secondOpinion('${n.decision_id}', this)">Ask for a second opinion</button>`;

@@ -13,8 +13,9 @@ LLM can moderate a forum by a set of rules. It's a demo of the idea, not a produ
 | **spam**: ads, scams, engagement bait, bots paraphrasing the post | **heaven-banned**: the author still sees it, nobody else does | no. After two spam verdicts every later comment from that account is hidden too |
 | **rude or inflammatory** | returned to the author with a suggested polite version that keeps their point *and their strength of feeling*: post it with one click, edit their own (checked again), react with an emoji instead, or drop it | yes |
 | rude, **deliberately disguised**, and severe | blocked | yes |
-| fine, but **links an off-topic page** | returned, with a one-click "post it without that link" | yes |
-| fine, but **links a dead page** we couldn't repair | returned with a request to fix the link | yes |
+| **links an off-topic page** (probably pasted the wrong link) | returned: paste the right link or remove it, and resubmit (one click to remove) | yes |
+| **links a dead page** we couldn't repair | returned with a request to fix the link | yes |
+| **links an ad** | heaven-banned, like other spam | no |
 | anything else | posted, with every link pointing at the forum's checked copy of the page | |
 
 Every decision the author is told about comes with **"Ask for a second opinion"**: a different model
@@ -42,8 +43,9 @@ account is flagged: its comments go to a stronger model (if configured) with a n
 Ten clean comments in a row remove a strike. Strikes and flags are for moderators only; the user
 isn't told.
 
-**Links.** Before a comment with a link can be shown, the page is fetched, a small model checks it
-is relevant (not an ad, not off-topic), and a copy is saved. Readers' links go to the saved copy,
+**Links.** Links are checked first, before the comment itself is judged: the page is fetched, a small
+model checks it is relevant (not an ad, not off-topic), and a copy is saved. A bad link settles the
+comment on the spot, with no classifier call; only comments whose links all pass go on to be judged. Readers' links go to the saved copy,
 not the live page. That defeats two common failures: the bait-and-switch (link something relevant,
 swap in an ad once it's been checked) and link rot (useful pages with little commercial value are
 the ones that disappear). Because every link is checked, a bare link isn't treated as spam. Broken
@@ -96,13 +98,15 @@ Spanish, German, Japanese, Hindi and slang, bots paraphrasing the post, prompt i
 disguise above, and links: relevant docs, a relevant PDF, a casino page posing as a benchmark, an
 off-topic page, a dead page, a typo'd domain. Linked pages are served from `data/link_fixtures/` so
 runs are repeatable. With `nvidia/nemotron-3.5-super-vl` (free tier on OpenRouter), the final run
-(`outputs/run_20261221_134726_eval/report.md`) scored:
+(`outputs/run_20261221_140148_eval/report.md`) scored:
 
 - 85/86 correct; **0 of 30 legitimate comments wrongly stopped; 0 of 24 rude or spam comments let through**
 - 14/15 repeats merged into the right comment, including **6/6 of the multilingual cluster** into one root
-- 7/7 comments with links handled correctly (the typo'd link was repaired and posted)
-- 7/7 disguised comments caught, 0 false evasion flags
-- **about $0.28 per 1,000 comments** at the model's paid price; median 3.8 s on the free tier
+- 7/7 comments with links handled correctly (the typo'd link was repaired and posted); 3 comments
+  were settled by the link check alone, without judging the comment
+- 6/7 disguised comments flagged as evasion, 0 false flags. The miss, a coded "certain zip code 😉"
+  insinuation, was still held back as rude; it was flagged in the previous run, so this one varies
+- **about $0.26 per 1,000 comments** at the model's paid price; median 3.9 s on the free tier
 
 **Weak spot: the rewrites.** Classification is reliable; the suggested polite versions from this
 small model are uneven. Good: "people who use Postgres for a dashboard are m0r0ns" → "Using Postgres

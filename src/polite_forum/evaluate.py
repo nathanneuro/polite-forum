@@ -105,7 +105,8 @@ def report(run_dir: Path, rows: list[dict], results: list[dict]) -> str:
             + (f" (multilingual cluster: {sum(r['target_id'] == by_id[r['id']]['gold_target'] for r in cluster)}/{len(cluster)})" if cluster else ""),
             f"- Comments with links handled correctly: {sum(correct(by_id[r['id']], r) for r in link_rows)}/{len(link_rows)}",
             f"- Filter evasion caught: {sum(r['evasion'] != 'none' for r in ev_gold)}/{len(ev_gold)}; false evasion flags: {len(ev_fp)}",
-            f"- Resolved by lexical rules alone (no LLM call): {sum(r['stage'] == 'lexical' for r in res)}/{n}",
+            f"- Settled by string rules alone (no LLM): {sum(r['stage'] == 'lexical' for r in res)}/{n}; "
+            f"by the link check, before the comment was judged: {sum(r['stage'] == 'link check' for r in res)}/{n}",
             f"- Cost at paid prices: ${cost:.5f} total, **${1000 * cost / n:.4f} per 1,000 comments**",
             f"- LLM-path latency: median {statistics.median(lat):.2f}s, max {lat[-1]:.2f}s" if lat else "- No LLM calls",
             "",

@@ -61,7 +61,7 @@ def comment(thread_id: str, body: CommentIn):
 
 @app.post("/api/returned/{returned_id}/accept")
 def accept(returned_id: str):
-    return {"comment_id": forum.accept_rewrite(returned_id).id}
+    return {"notice": forum.accept_rewrite(returned_id)}
 
 
 @app.post("/api/returned/{returned_id}/edit")

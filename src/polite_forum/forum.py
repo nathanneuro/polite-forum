@@ -24,6 +24,7 @@ class Returned:
     language: str
     pivot: str
     links: dict[str, str]  # links that passed, url -> snapshot id
+    category: str  # "rude" or "bad_link"
 
 
 @dataclass
@@ -164,21 +165,24 @@ class Forum:
 
         else:
             assert d.action is Action.RETURN, d.action
-            r = Returned(self._new_id(), thread_id, draft, d.rewrite, d.emoji, d.reason, d.language, d.pivot_text, d.links)
+            r = Returned(self._new_id(), thread_id, draft, d.rewrite, d.emoji, d.reason, d.language, d.pivot_text, d.links,
+                         d.category)
             self.returned[r.id] = r
             m.undo.append(lambda: self.returned.pop(r.id, None))
             if d.category == "bad_link":
                 broken = [n for n in d.link_notes if ": UNREACHABLE." in n]
+                # Assume an honest mistake: the author meant to link something relevant.
                 text = (f"Please fix the broken link before this can be posted: {'; '.join(broken)}" if broken else
-                        f"Your comment is held because its link doesn't fit the discussion: {d.reason} "
-                        + ("You can post it without that link, edit it, or drop it." if r.rewrite else "You can edit it or drop it."))
+                        "The link in your comment doesn't seem to go to the page you meant. Did you paste the "
+                        f"wrong one? What we found there: {d.reason} Edit in the right link, or remove it, and resubmit.")
             else:
                 text = ("Your comment was held back as unkind or inflammatory. "
                         + ("Here is a version that keeps your point. Post it as is, edit your own, or drop it."
                            if r.rewrite else "Without the attack there's nothing left to post, but you can write a new version"
                            + (f" or react with {r.emoji} to say how you feel." if r.emoji else ".")))
             notice = self._notify(draft.author, "returned", prefix + text,
-                                  returned_id=r.id, original=draft.text, rewrite=r.rewrite, emoji=r.emoji, reason=d.reason)
+                                  returned_id=r.id, original=draft.text, rewrite=r.rewrite, emoji=r.emoji, reason=d.reason,
+                                  category=d.category)
         notice["decision_id"] = m.id
         return notice
 
@@ -204,17 +208,21 @@ class Forum:
             undo()
         return self._apply(m.thread_id, m.draft, d2, prefix=f"{who} disagreed with the first decision: {d2.reason} ")
 
-    def accept_rewrite(self, returned_id: str) -> Comment:
-        """Post the suggested rewrite. It is not re-moderated: the classifier already found the
-        comment was not spam, contentless or a duplicate (those take precedence over rude)."""
-        r = self.returned.pop(returned_id)
+    def accept_rewrite(self, returned_id: str) -> dict | None:
+        """Post the suggested version. A rude comment's rewrite is posted as is: the classifier already
+        found the comment was not spam, contentless or a duplicate (those take precedence over rude).
+        A comment returned for a bad link was never judged, so its link-free version is judged in full."""
+        r = self.returned[returned_id]
         assert r.rewrite, "nothing to accept"
+        if r.category == "bad_link":
+            return self.resubmit(returned_id, r.rewrite)[1]
+        del self.returned[returned_id]
         thread = self.threads[r.thread_id]
-        record = self.users[r.draft.author]
-        record.clean_streak += 1
+        self.users[r.draft.author].clean_streak += 1
         pivot = r.rewrite if r.language == "en" else self.moderator.translate(r.rewrite, "en")[0]
         kept = {u: sid for u, sid in r.links.items() if u in r.rewrite or u.removeprefix("https://") in r.rewrite}
-        return self._post(thread, Draft(r.draft.author, r.rewrite, r.draft.parent_id), r.language, pivot, links=kept)
+        c = self._post(thread, Draft(r.draft.author, r.rewrite, r.draft.parent_id), r.language, pivot, links=kept)
+        return {"kind": "posted", "comment_id": c.id}
 
     def react_instead(self, returned_id: str) -> None:
         r = self.returned.pop(returned_id)

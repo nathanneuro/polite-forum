@@ -37,7 +37,8 @@ def test_merge_react_and_return():
     f.submit("t1", Draft("dana", "Thanks!", "s4"))
     assert f.threads["t1"].comments["s4"].reactions["🙏"] == {"dana"}
     _, notice = f.submit("t1", Draft("gus", "clown take", None))
-    c = f.accept_rewrite(notice["returned_id"])
+    posted = f.accept_rewrite(notice["returned_id"])
+    c = f.threads["t1"].comments[posted["comment_id"]]
     assert c.text == "polite version" and c.author == "gus"
 
 
@@ -101,3 +102,12 @@ def test_second_opinion_only_helps_the_author():
     f.second_opinion(n2["decision_id"])  # reviewer is harsher: first decision stands
     assert n2["returned_id"] in f.returned
     assert f.notices["gus"][-1]["kind"] == "second_opinion"
+
+
+def test_link_free_version_of_a_held_comment_is_judged_in_full():
+    held = D(Category.BAD_LINK, rewrite="worth reading for context")
+    f = Forum.from_seed(Scripted(held, D(Category.CONTENTLESS, emoji="👍", target_id=None)), SEED)
+    _, notice = f.submit("t2", Draft("newsy", "worth reading for context: https://x.example/sports", None))
+    assert notice["kind"] == "returned"
+    result = f.accept_rewrite(notice["returned_id"])  # goes back through the moderator, which says contentless
+    assert result["kind"] == "reacted" and notice["returned_id"] not in f.returned
