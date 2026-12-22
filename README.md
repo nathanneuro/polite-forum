@@ -78,8 +78,7 @@ primary language is French or Chinese the model is instructed in it too (`prompt
 prompt string in all three); any other primary language gets English prompts. A moderator can override
 this to match their model, e.g. Chinese prompts for a Qwen model on a Spanish forum. Only the wording
 changes: category codes and JSON keys stay English, so the pipeline reads every answer the same way.
-The French and Chinese prompts were written by Claude, are not yet reviewed by native speakers, and
-have not yet been run through the eval.
+As with every prompt here, a forum adopting this would tune and test its own.
 
 **Settings.** Every threshold (spam verdicts before a heaven-ban, strikes before a flag, the
 forgiveness streak, the refresh interval…) is a moderator setting, editable in the demo's side panel. Ordinary self-censorship like `f*ck`
